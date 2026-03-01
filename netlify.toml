@@ -1,0 +1,11 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  VITE_API_URL = "https://bagur-api-4d0877812ce9.herokuapp.com/api"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
