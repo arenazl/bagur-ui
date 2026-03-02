@@ -1,19 +1,23 @@
 import { useEffect, useState, Fragment } from 'react';
 import { Transition } from '@headlessui/react';
 import {
-  PlusIcon,
   MapPinIcon,
   BuildingOffice2Icon,
-  PencilIcon,
+  PencilSquareIcon,
   TrashIcon,
   XMarkIcon,
-  MagnifyingGlassIcon,
-  CheckCircleIcon,
-  ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline';
 import { zonificacionAPI } from '../services/api';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  ABMPage,
+  ABMTable,
+  ABMTableColumn,
+  ABMTableAction,
+  ABMCard,
+  ABMCardActions,
+} from '../components/ui/ABMPage';
 
 interface Municipio {
   id: number;
@@ -66,6 +70,8 @@ export default function ZonificacionPage() {
   const [editingZonificacion, setEditingZonificacion] = useState<Zonificacion | null>(null);
   const [selectedMunicipio, setSelectedMunicipio] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [searchMunicipios, setSearchMunicipios] = useState('');
+  const [searchZonificaciones, setSearchZonificaciones] = useState('');
 
   // Form states
   const [municipioForm, setMunicipioForm] = useState({
@@ -155,23 +161,22 @@ export default function ZonificacionPage() {
     try {
       if (editingZonificacion) {
         await zonificacionAPI.update(editingZonificacion.id, zonificacionForm);
-        toast.success('Zonificación actualizada');
+        toast.success('Zonificacion actualizada');
       } else {
         await zonificacionAPI.create(zonificacionForm);
-        toast.success('Zonificación creada');
+        toast.success('Zonificacion creada');
       }
       setShowZonificacionModal(false);
       resetZonificacionForm();
       fetchZonificaciones(selectedMunicipio || undefined);
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Error al guardar zonificación');
+      toast.error(error.response?.data?.detail || 'Error al guardar zonificacion');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteMunicipio = async (id: number) => {
-    if (!confirm('¿Eliminar este municipio? Se eliminarán todas sus zonificaciones.')) return;
     try {
       await zonificacionAPI.deleteMunicipio(id);
       toast.success('Municipio eliminado');
@@ -182,13 +187,12 @@ export default function ZonificacionPage() {
   };
 
   const handleDeleteZonificacion = async (id: number) => {
-    if (!confirm('¿Eliminar esta zonificación?')) return;
     try {
       await zonificacionAPI.delete(id);
-      toast.success('Zonificación eliminada');
+      toast.success('Zonificacion eliminada');
       fetchZonificaciones(selectedMunicipio || undefined);
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Error al eliminar zonificación');
+      toast.error(error.response?.data?.detail || 'Error al eliminar zonificacion');
     }
   };
 
@@ -268,263 +272,371 @@ export default function ZonificacionPage() {
     setShowZonificacionModal(true);
   };
 
-  if (loading) {
+  // ── Filtered data ──
+
+  const filteredMunicipios = municipios.filter((mun) => {
+    if (!searchMunicipios) return true;
+    const q = searchMunicipios.toLowerCase();
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--color-primary)' }}></div>
-      </div>
+      mun.nombre.toLowerCase().includes(q) ||
+      mun.provincia.toLowerCase().includes(q) ||
+      (mun.codigo_postal || '').toLowerCase().includes(q)
     );
-  }
+  });
+
+  const filteredZonificaciones = zonificaciones.filter((zon) => {
+    if (!searchZonificaciones) return true;
+    const q = searchZonificaciones.toLowerCase();
+    return (
+      zon.codigo.toLowerCase().includes(q) ||
+      zon.nombre.toLowerCase().includes(q) ||
+      (zon.municipio?.nombre || '').toLowerCase().includes(q)
+    );
+  });
+
+  // ── Municipios table columns ──
+
+  const municipioColumns: ABMTableColumn<Municipio>[] = [
+    {
+      key: 'nombre',
+      header: 'Nombre',
+      sortable: true,
+      render: (mun) => (
+        <span className="font-medium" style={{ color: 'var(--color-text)' }}>{mun.nombre}</span>
+      ),
+    },
+    {
+      key: 'provincia',
+      header: 'Provincia',
+      sortable: true,
+      render: (mun) => (
+        <span style={{ color: 'var(--color-text-secondary)' }}>{mun.provincia}</span>
+      ),
+    },
+    {
+      key: 'codigo_postal',
+      header: 'CP',
+      sortable: true,
+      render: (mun) => (
+        <span style={{ color: 'var(--color-text-secondary)' }}>
+          {mun.codigo_postal || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'tiene_api',
+      header: 'API',
+      sortable: true,
+      sortValue: (mun) => (mun.tiene_api ? 1 : 0),
+      render: (mun) =>
+        mun.tiene_api ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-500/20 text-green-500">
+            API
+          </span>
+        ) : (
+          <span style={{ color: 'var(--color-text-secondary)', opacity: 0.5 }}>-</span>
+        ),
+    },
+  ];
+
+  // ── Zonificaciones table columns ──
+
+  const zonificacionColumns: ABMTableColumn<Zonificacion>[] = [
+    {
+      key: 'codigo',
+      header: 'Codigo',
+      sortable: true,
+      render: (zon) => (
+        <span className="font-mono font-semibold" style={{ color: 'var(--color-primary)' }}>
+          {zon.codigo}
+        </span>
+      ),
+    },
+    {
+      key: 'nombre',
+      header: 'Nombre',
+      sortable: true,
+      render: (zon) => (
+        <span style={{ color: 'var(--color-text)' }}>{zon.nombre}</span>
+      ),
+    },
+    {
+      key: 'municipio',
+      header: 'Municipio',
+      sortable: true,
+      sortValue: (zon) => zon.municipio?.nombre || '',
+      render: (zon) => (
+        <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          {zon.municipio?.nombre || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'fot_fos',
+      header: 'FOT/FOS',
+      sortable: false,
+      render: (zon) => (
+        <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          {zon.fot || '-'} / {zon.fos || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'usos',
+      header: 'Usos',
+      sortable: false,
+      render: (zon) => (
+        <div className="flex gap-1">
+          {zon.uso_residencial && <span className="px-1.5 py-0.5 text-xs rounded bg-blue-500/20 text-blue-500">Res</span>}
+          {zon.uso_comercial && <span className="px-1.5 py-0.5 text-xs rounded bg-green-500/20 text-green-500">Com</span>}
+          {zon.uso_industrial && <span className="px-1.5 py-0.5 text-xs rounded bg-amber-500/20 text-amber-500">Ind</span>}
+          {zon.uso_mixto && <span className="px-1.5 py-0.5 text-xs rounded bg-purple-500/20 text-purple-500">Mix</span>}
+        </div>
+      ),
+    },
+  ];
+
+  // ── Municipio filter for zonificaciones tab ──
+
+  const municipioFilterSelect = (
+    <select
+      value={selectedMunicipio || ''}
+      onChange={(e) => setSelectedMunicipio(e.target.value ? parseInt(e.target.value) : null)}
+      className="px-3 py-1.5 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+      style={{
+        backgroundColor: 'var(--color-sidebar-hover)',
+        border: '1px solid var(--color-border)',
+        color: 'var(--color-text)',
+      }}
+    >
+      <option value="">Todos los municipios</option>
+      {municipios.map((mun) => (
+        <option key={mun.id} value={mun.id}>{mun.nombre}</option>
+      ))}
+    </select>
+  );
+
+  // ── Tab navigation ──
+
+  const tabNav = (
+    <div
+      className="flex rounded-xl overflow-hidden mb-1"
+      style={{ backgroundColor: 'var(--color-card)', border: '1px solid var(--color-border)' }}
+    >
+      <button
+        onClick={() => setActiveTab('municipios')}
+        className="flex-1 px-6 py-3 text-sm font-medium transition-all duration-200 flex items-center justify-center gap-2"
+        style={{
+          color: activeTab === 'municipios' ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+          backgroundColor: activeTab === 'municipios' ? 'var(--color-sidebar-hover)' : 'transparent',
+          borderBottom: activeTab === 'municipios' ? '2px solid var(--color-primary)' : '2px solid transparent',
+        }}
+      >
+        <BuildingOffice2Icon className="h-5 w-5" />
+        Municipios
+        <span
+          className="ml-1 px-2 py-0.5 text-xs rounded-full font-semibold"
+          style={{
+            backgroundColor: activeTab === 'municipios' ? 'var(--color-primary)' : 'var(--color-sidebar-hover)',
+            color: activeTab === 'municipios' ? 'var(--color-primary-foreground)' : 'var(--color-text-secondary)',
+          }}
+        >
+          {municipios.length}
+        </span>
+      </button>
+      <button
+        onClick={() => setActiveTab('zonificaciones')}
+        className="flex-1 px-6 py-3 text-sm font-medium transition-all duration-200 flex items-center justify-center gap-2"
+        style={{
+          color: activeTab === 'zonificaciones' ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+          backgroundColor: activeTab === 'zonificaciones' ? 'var(--color-sidebar-hover)' : 'transparent',
+          borderBottom: activeTab === 'zonificaciones' ? '2px solid var(--color-primary)' : '2px solid transparent',
+        }}
+      >
+        <MapPinIcon className="h-5 w-5" />
+        Zonificaciones
+        <span
+          className="ml-1 px-2 py-0.5 text-xs rounded-full font-semibold"
+          style={{
+            backgroundColor: activeTab === 'zonificaciones' ? 'var(--color-primary)' : 'var(--color-sidebar-hover)',
+            color: activeTab === 'zonificaciones' ? 'var(--color-primary-foreground)' : 'var(--color-text-secondary)',
+          }}
+        >
+          {zonificaciones.length}
+        </span>
+      </button>
+    </div>
+  );
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="md:flex md:items-center md:justify-between">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-2xl font-bold leading-7 sm:truncate sm:text-3xl" style={{ color: 'var(--color-text)' }}>
-            Zonificación
-          </h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            Administración de municipios y códigos de zonificación
-          </p>
-        </div>
-      </div>
+    <>
+      {/* Tab navigation wrapper */}
+      {tabNav}
 
-      {/* Tabs */}
-      <div className="shadow rounded-lg overflow-hidden" style={{ backgroundColor: 'var(--color-card)' }}>
-        <div className="border-b" style={{ borderColor: 'var(--color-border)' }}>
-          <nav className="flex -mb-px">
-            <button
-              onClick={() => setActiveTab('municipios')}
-              className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
-                activeTab === 'municipios' ? 'border-current' : 'border-transparent'
-              }`}
-              style={{
-                color: activeTab === 'municipios' ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                borderColor: activeTab === 'municipios' ? 'var(--color-primary)' : 'transparent',
-              }}
-            >
-              <div className="flex items-center gap-2">
-                <BuildingOffice2Icon className="h-5 w-5" />
-                Municipios
-              </div>
-            </button>
-            <button
-              onClick={() => setActiveTab('zonificaciones')}
-              className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors ${
-                activeTab === 'zonificaciones' ? 'border-current' : 'border-transparent'
-              }`}
-              style={{
-                color: activeTab === 'zonificaciones' ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                borderColor: activeTab === 'zonificaciones' ? 'var(--color-primary)' : 'transparent',
-              }}
-            >
-              <div className="flex items-center gap-2">
-                <MapPinIcon className="h-5 w-5" />
-                Zonificaciones
-              </div>
-            </button>
-          </nav>
-        </div>
-
-        <div className="p-6">
-          {/* Municipios Tab */}
-          {activeTab === 'municipios' && (
-            <div>
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-                  Municipios ({municipios.length})
-                </h3>
-                {hasRole(['admin']) && (
-                  <button
-                    onClick={() => { resetMunicipioForm(); setShowMunicipioModal(true); }}
-                    className="inline-flex items-center px-3 py-2 rounded-md text-sm font-semibold text-white"
-                    style={{ backgroundColor: 'var(--color-primary)' }}
-                  >
-                    <PlusIcon className="h-5 w-5 mr-1" />
-                    Nuevo Municipio
-                  </button>
-                )}
-              </div>
-
-              {municipios.length === 0 ? (
-                <div className="text-center py-12">
-                  <BuildingOffice2Icon className="mx-auto h-12 w-12" style={{ color: 'var(--color-text-secondary)' }} />
-                  <h3 className="mt-2 text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-                    No hay municipios
-                  </h3>
-                  <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    Comienza agregando un municipio para cargar zonificaciones.
+      {/* ── Municipios Tab ── */}
+      {activeTab === 'municipios' && (
+        <ABMPage
+          title="Municipios"
+          icon={<BuildingOffice2Icon className="h-5 w-5" />}
+          buttonLabel={hasRole(['admin']) ? 'Nuevo Municipio' : undefined}
+          onAdd={hasRole(['admin']) ? () => { resetMunicipioForm(); setShowMunicipioModal(true); } : undefined}
+          searchPlaceholder="Buscar por nombre, provincia o CP..."
+          searchValue={searchMunicipios}
+          onSearchChange={setSearchMunicipios}
+          loading={loading}
+          isEmpty={filteredMunicipios.length === 0}
+          emptyMessage={municipios.length === 0 ? 'No hay municipios. Comienza agregando uno.' : 'No se encontraron municipios con ese criterio'}
+          defaultViewMode="cards"
+          tableView={
+            <ABMTable
+              data={filteredMunicipios}
+              columns={municipioColumns}
+              keyExtractor={(mun) => mun.id}
+              defaultSortKey="nombre"
+              defaultSortDirection="asc"
+              actions={hasRole(['admin']) ? (mun) => (
+                <>
+                  <ABMTableAction
+                    icon={<PencilSquareIcon className="h-4 w-4" />}
+                    onClick={() => openEditMunicipio(mun)}
+                    title="Editar"
+                  />
+                  <ABMTableAction
+                    icon={<TrashIcon className="h-4 w-4" />}
+                    onClick={() => handleDeleteMunicipio(mun.id)}
+                    title="Eliminar"
+                    variant="danger"
+                  />
+                </>
+              ) : undefined}
+            />
+          }
+        >
+          {/* Card view */}
+          {filteredMunicipios.map((mun, i) => (
+            <ABMCard key={mun.id} index={i}>
+              <div className="flex items-start justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm truncate" style={{ color: 'var(--color-text)' }}>
+                    {mun.nombre}
                   </p>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+                    {mun.provincia}
+                  </p>
+                  {mun.codigo_postal && (
+                    <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
+                      CP: {mun.codigo_postal}
+                    </p>
+                  )}
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {municipios.map((mun) => (
-                    <div
-                      key={mun.id}
-                      className="p-4 rounded-lg border transition-all hover:shadow-md"
-                      style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)' }}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h4 className="font-semibold" style={{ color: 'var(--color-text)' }}>{mun.nombre}</h4>
-                          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>{mun.provincia}</p>
-                          {mun.codigo_postal && (
-                            <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-                              CP: {mun.codigo_postal}
-                            </p>
-                          )}
-                        </div>
-                        {mun.tiene_api && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
-                            API
-                          </span>
-                        )}
-                      </div>
-                      {hasRole(['admin']) && (
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            onClick={() => openEditMunicipio(mun)}
-                            className="p-1.5 rounded-md transition-colors"
-                            style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
-                          >
-                            <PencilIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteMunicipio(mun.id)}
-                            className="p-1.5 rounded-md transition-colors hover:bg-red-100"
-                          >
-                            <TrashIcon className="h-4 w-4 text-red-500" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {mun.tiene_api && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-500/20 text-green-500">
+                      API
+                    </span>
+                  )}
+                </div>
+              </div>
+              {hasRole(['admin']) && (
+                <div className="mt-3 flex justify-end">
+                  <ABMCardActions
+                    onEdit={() => openEditMunicipio(mun)}
+                    onDelete={() => handleDeleteMunicipio(mun.id)}
+                  />
                 </div>
               )}
-            </div>
-          )}
+            </ABMCard>
+          ))}
+        </ABMPage>
+      )}
 
-          {/* Zonificaciones Tab */}
-          {activeTab === 'zonificaciones' && (
-            <div>
-              <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
-                <div className="flex items-center gap-4">
-                  <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-                    Zonificaciones ({zonificaciones.length})
-                  </h3>
-                  <select
-                    value={selectedMunicipio || ''}
-                    onChange={(e) => setSelectedMunicipio(e.target.value ? parseInt(e.target.value) : null)}
-                    className="px-3 py-1.5 rounded-md text-sm"
-                    style={{
-                      backgroundColor: 'var(--color-background)',
-                      border: '1px solid var(--color-border)',
-                      color: 'var(--color-text)',
-                    }}
-                  >
-                    <option value="">Todos los municipios</option>
-                    {municipios.map((mun) => (
-                      <option key={mun.id} value={mun.id}>{mun.nombre}</option>
-                    ))}
-                  </select>
-                </div>
-                {hasRole(['admin']) && (
-                  <button
-                    onClick={openNewZonificacion}
-                    className="inline-flex items-center px-3 py-2 rounded-md text-sm font-semibold text-white"
-                    style={{ backgroundColor: 'var(--color-primary)' }}
-                    disabled={municipios.length === 0}
-                  >
-                    <PlusIcon className="h-5 w-5 mr-1" />
-                    Nueva Zonificación
-                  </button>
-                )}
-              </div>
-
-              {zonificaciones.length === 0 ? (
-                <div className="text-center py-12">
-                  <MapPinIcon className="mx-auto h-12 w-12" style={{ color: 'var(--color-text-secondary)' }} />
-                  <h3 className="mt-2 text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-                    No hay zonificaciones
-                  </h3>
-                  <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    {municipios.length === 0
-                      ? 'Primero debes crear un municipio.'
-                      : 'Agrega zonificaciones para este municipio.'}
+      {/* ── Zonificaciones Tab ── */}
+      {activeTab === 'zonificaciones' && (
+        <ABMPage
+          title="Zonificaciones"
+          icon={<MapPinIcon className="h-5 w-5" />}
+          buttonLabel={hasRole(['admin']) && municipios.length > 0 ? 'Nueva Zonificacion' : undefined}
+          onAdd={hasRole(['admin']) && municipios.length > 0 ? openNewZonificacion : undefined}
+          searchPlaceholder="Buscar por codigo, nombre o municipio..."
+          searchValue={searchZonificaciones}
+          onSearchChange={setSearchZonificaciones}
+          loading={false}
+          isEmpty={filteredZonificaciones.length === 0}
+          emptyMessage={
+            municipios.length === 0
+              ? 'Primero debes crear un municipio.'
+              : 'No se encontraron zonificaciones'
+          }
+          defaultViewMode="table"
+          headerActions={municipioFilterSelect}
+          tableView={
+            <ABMTable
+              data={filteredZonificaciones}
+              columns={zonificacionColumns}
+              keyExtractor={(zon) => zon.id}
+              defaultSortKey="codigo"
+              defaultSortDirection="asc"
+              actions={hasRole(['admin']) ? (zon) => (
+                <>
+                  <ABMTableAction
+                    icon={<PencilSquareIcon className="h-4 w-4" />}
+                    onClick={() => openEditZonificacion(zon)}
+                    title="Editar"
+                  />
+                  <ABMTableAction
+                    icon={<TrashIcon className="h-4 w-4" />}
+                    onClick={() => handleDeleteZonificacion(zon.id)}
+                    title="Eliminar"
+                    variant="danger"
+                  />
+                </>
+              ) : undefined}
+            />
+          }
+        >
+          {/* Card view (mobile fallback) */}
+          {filteredZonificaciones.map((zon, i) => (
+            <ABMCard key={zon.id} index={i}>
+              <div className="flex items-start justify-between">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-semibold text-sm" style={{ color: 'var(--color-primary)' }}>
+                      {zon.codigo}
+                    </span>
+                  </div>
+                  <p className="text-sm font-medium mt-0.5 truncate" style={{ color: 'var(--color-text)' }}>
+                    {zon.nombre}
+                  </p>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+                    {zon.municipio?.nombre || '-'}
                   </p>
                 </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y" style={{ borderColor: 'var(--color-border)' }}>
-                    <thead>
-                      <tr>
-                        <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--color-text-secondary)' }}>Código</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--color-text-secondary)' }}>Nombre</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--color-text-secondary)' }}>Municipio</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--color-text-secondary)' }}>FOT/FOS</th>
-                        <th className="px-4 py-3 text-left text-xs font-medium uppercase" style={{ color: 'var(--color-text-secondary)' }}>Usos</th>
-                        <th className="px-4 py-3 text-right text-xs font-medium uppercase" style={{ color: 'var(--color-text-secondary)' }}>Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
-                      {zonificaciones.map((zon) => (
-                        <tr key={zon.id} className="hover:bg-opacity-50" style={{ backgroundColor: 'transparent' }}>
-                          <td className="px-4 py-3">
-                            <span className="font-mono font-semibold" style={{ color: 'var(--color-primary)' }}>{zon.codigo}</span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span style={{ color: 'var(--color-text)' }}>{zon.nombre}</span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                              {zon.municipio?.nombre || '-'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                              {zon.fot || '-'} / {zon.fos || '-'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex gap-1">
-                              {zon.uso_residencial && <span className="px-1.5 py-0.5 text-xs rounded bg-blue-100 text-blue-700">Res</span>}
-                              {zon.uso_comercial && <span className="px-1.5 py-0.5 text-xs rounded bg-green-100 text-green-700">Com</span>}
-                              {zon.uso_industrial && <span className="px-1.5 py-0.5 text-xs rounded bg-amber-100 text-amber-700">Ind</span>}
-                              {zon.uso_mixto && <span className="px-1.5 py-0.5 text-xs rounded bg-purple-100 text-purple-700">Mix</span>}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            {hasRole(['admin']) && (
-                              <div className="flex justify-end gap-2">
-                                <button
-                                  onClick={() => openEditZonificacion(zon)}
-                                  className="p-1.5 rounded-md transition-colors"
-                                  style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
-                                >
-                                  <PencilIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteZonificacion(zon.id)}
-                                  className="p-1.5 rounded-md transition-colors hover:bg-red-100"
-                                >
-                                  <TrashIcon className="h-4 w-4 text-red-500" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {zon.uso_residencial && <span className="px-1.5 py-0.5 text-xs rounded bg-blue-500/20 text-blue-500">Res</span>}
+                {zon.uso_comercial && <span className="px-1.5 py-0.5 text-xs rounded bg-green-500/20 text-green-500">Com</span>}
+                {zon.uso_industrial && <span className="px-1.5 py-0.5 text-xs rounded bg-amber-500/20 text-amber-500">Ind</span>}
+                {zon.uso_mixto && <span className="px-1.5 py-0.5 text-xs rounded bg-purple-500/20 text-purple-500">Mix</span>}
+              </div>
+              {(zon.fot || zon.fos) && (
+                <p className="text-xs mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+                  FOT: {zon.fot || '-'} / FOS: {zon.fos || '-'}
+                </p>
+              )}
+              {hasRole(['admin']) && (
+                <div className="mt-3 flex justify-end">
+                  <ABMCardActions
+                    onEdit={() => openEditZonificacion(zon)}
+                    onDelete={() => handleDeleteZonificacion(zon.id)}
+                  />
                 </div>
               )}
-            </div>
-          )}
-        </div>
-      </div>
+            </ABMCard>
+          ))}
+        </ABMPage>
+      )}
 
-      {/* Municipio Modal */}
+      {/* ── Municipio Modal ── */}
       <Transition.Root show={showMunicipioModal} as={Fragment}>
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <div className="flex min-h-screen items-center justify-center p-4">
@@ -537,7 +649,7 @@ export default function ZonificacionPage() {
               leaveFrom="opacity-100"
               leaveTo="opacity-0"
             >
-              <div className="fixed inset-0 bg-black bg-opacity-50" onClick={() => setShowMunicipioModal(false)} />
+              <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowMunicipioModal(false)} />
             </Transition.Child>
 
             <Transition.Child
@@ -554,33 +666,41 @@ export default function ZonificacionPage() {
                   <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
                     {editingMunicipio ? 'Editar Municipio' : 'Nuevo Municipio'}
                   </h3>
-                  <button onClick={() => setShowMunicipioModal(false)} className="p-2 rounded-lg" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <button
+                    onClick={() => setShowMunicipioModal(false)}
+                    className="p-2 rounded-lg transition-all duration-200 hover:scale-110 active:scale-95"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                  >
                     <XMarkIcon className="h-5 w-5" style={{ color: 'var(--color-text)' }} />
                   </button>
                 </div>
 
                 <form onSubmit={handleSaveMunicipio} className="p-4 space-y-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Nombre *</label>
+                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
+                      Nombre <span className="text-red-400">*</span>
+                    </label>
                     <input
                       type="text"
                       required
                       value={municipioForm.nombre}
                       onChange={(e) => setMunicipioForm({ ...municipioForm, nombre: e.target.value })}
-                      placeholder="Ej: Vicente López"
-                      className="w-full px-3 py-2 rounded-md text-sm"
-                      style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                      placeholder="Ej: Vicente Lopez"
+                      className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                      style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Provincia *</label>
+                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
+                      Provincia <span className="text-red-400">*</span>
+                    </label>
                     <select
                       required
                       value={municipioForm.provincia}
                       onChange={(e) => setMunicipioForm({ ...municipioForm, provincia: e.target.value })}
-                      className="w-full px-3 py-2 rounded-md text-sm"
-                      style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                      className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                      style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                     >
                       <option value="">Seleccionar...</option>
                       {PROVINCIAS.map((prov) => (
@@ -590,7 +710,9 @@ export default function ZonificacionPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Código Postal</label>
+                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
+                      Codigo Postal
+                    </label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -601,8 +723,8 @@ export default function ZonificacionPage() {
                         setMunicipioForm({ ...municipioForm, codigo_postal: value });
                       }}
                       placeholder="Ej: 1638"
-                      className="w-full px-3 py-2 rounded-md text-sm"
-                      style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                      className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                      style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                     />
                   </div>
 
@@ -615,7 +737,7 @@ export default function ZonificacionPage() {
                       className="rounded"
                     />
                     <label htmlFor="tiene_api" className="text-sm" style={{ color: 'var(--color-text)' }}>
-                      Tiene integración con API externa
+                      Tiene integracion con API externa
                     </label>
                   </div>
 
@@ -627,8 +749,8 @@ export default function ZonificacionPage() {
                         value={municipioForm.api_url}
                         onChange={(e) => setMunicipioForm({ ...municipioForm, api_url: e.target.value })}
                         placeholder="https://..."
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                   )}
@@ -637,16 +759,16 @@ export default function ZonificacionPage() {
                     <button
                       type="button"
                       onClick={() => setShowMunicipioModal(false)}
-                      className="flex-1 py-2 rounded-md text-sm font-medium"
-                      style={{ backgroundColor: 'var(--color-sidebar-hover)', color: 'var(--color-text)' }}
+                      className="flex-1 py-2 rounded-lg text-sm font-medium border transition-all duration-200 hover:scale-105 active:scale-95"
+                      style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
                       disabled={saving}
-                      className="flex-1 py-2 rounded-md text-sm font-medium text-white disabled:opacity-50"
-                      style={{ backgroundColor: 'var(--color-primary)' }}
+                      className="flex-1 py-2 rounded-lg text-sm font-medium disabled:opacity-50 transition-all duration-200 hover:scale-105 active:scale-95"
+                      style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
                     >
                       {saving ? 'Guardando...' : 'Guardar'}
                     </button>
@@ -658,7 +780,7 @@ export default function ZonificacionPage() {
         </div>
       </Transition.Root>
 
-      {/* Zonificación Modal */}
+      {/* ── Zonificacion Modal ── */}
       <Transition.Root show={showZonificacionModal} as={Fragment}>
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <div className="flex min-h-screen items-center justify-center p-4">
@@ -671,7 +793,7 @@ export default function ZonificacionPage() {
               leaveFrom="opacity-100"
               leaveTo="opacity-0"
             >
-              <div className="fixed inset-0 bg-black bg-opacity-50" onClick={() => setShowZonificacionModal(false)} />
+              <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowZonificacionModal(false)} />
             </Transition.Child>
 
             <Transition.Child
@@ -683,38 +805,52 @@ export default function ZonificacionPage() {
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <div className="relative w-full max-w-2xl rounded-xl shadow-xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--color-card)' }}>
-                <div className="sticky top-0 flex items-center justify-between p-4 border-b" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-card)' }}>
+              <div
+                className="relative w-full max-w-2xl rounded-xl shadow-xl overflow-hidden"
+                style={{ backgroundColor: 'var(--color-card)', maxHeight: '90vh' }}
+              >
+                <div
+                  className="sticky top-0 z-10 flex items-center justify-between p-4 border-b"
+                  style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-card)' }}
+                >
                   <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-                    {editingZonificacion ? 'Editar Zonificación' : 'Nueva Zonificación'}
+                    {editingZonificacion ? 'Editar Zonificacion' : 'Nueva Zonificacion'}
                   </h3>
-                  <button onClick={() => setShowZonificacionModal(false)} className="p-2 rounded-lg" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <button
+                    onClick={() => setShowZonificacionModal(false)}
+                    className="p-2 rounded-lg transition-all duration-200 hover:scale-110 active:scale-95"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                  >
                     <XMarkIcon className="h-5 w-5" style={{ color: 'var(--color-text)' }} />
                   </button>
                 </div>
 
-                <form onSubmit={handleSaveZonificacion} className="p-4 space-y-4">
+                <form onSubmit={handleSaveZonificacion} className="p-4 space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(90vh - 65px)' }}>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Código *</label>
+                      <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
+                        Codigo <span className="text-red-400">*</span>
+                      </label>
                       <input
                         type="text"
                         required
                         value={zonificacionForm.codigo}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, codigo: e.target.value })}
                         placeholder="Ej: R2b, C3, U31"
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Municipio *</label>
+                      <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
+                        Municipio <span className="text-red-400">*</span>
+                      </label>
                       <select
                         required
                         value={zonificacionForm.municipio_id}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, municipio_id: parseInt(e.target.value) })}
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       >
                         <option value="">Seleccionar...</option>
                         {municipios.map((mun) => (
@@ -725,26 +861,28 @@ export default function ZonificacionPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Nombre *</label>
+                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
+                      Nombre <span className="text-red-400">*</span>
+                    </label>
                     <input
                       type="text"
                       required
                       value={zonificacionForm.nombre}
                       onChange={(e) => setZonificacionForm({ ...zonificacionForm, nombre: e.target.value })}
                       placeholder="Ej: Residencial de densidad media"
-                      className="w-full px-3 py-2 rounded-md text-sm"
-                      style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                      className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                      style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Descripción</label>
+                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Descripcion</label>
                     <textarea
                       rows={2}
                       value={zonificacionForm.descripcion}
                       onChange={(e) => setZonificacionForm({ ...zonificacionForm, descripcion: e.target.value })}
-                      className="w-full px-3 py-2 rounded-md text-sm"
-                      style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                      className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200 resize-none"
+                      style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                     />
                   </div>
 
@@ -756,8 +894,8 @@ export default function ZonificacionPage() {
                         value={zonificacionForm.fot}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, fot: e.target.value })}
                         placeholder="Ej: 2.5"
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                     <div>
@@ -767,19 +905,19 @@ export default function ZonificacionPage() {
                         value={zonificacionForm.fos}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, fos: e.target.value })}
                         placeholder="Ej: 0.6"
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Altura máx.</label>
+                      <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Altura max.</label>
                       <input
                         type="text"
                         value={zonificacionForm.altura_maxima}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, altura_maxima: e.target.value })}
                         placeholder="Ej: 24m"
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                   </div>
@@ -792,8 +930,8 @@ export default function ZonificacionPage() {
                         value={zonificacionForm.retiro_frente}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, retiro_frente: e.target.value })}
                         placeholder="Ej: 3m"
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                     <div>
@@ -803,8 +941,8 @@ export default function ZonificacionPage() {
                         value={zonificacionForm.retiro_fondo}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, retiro_fondo: e.target.value })}
                         placeholder="Ej: 4m"
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                     <div>
@@ -814,8 +952,8 @@ export default function ZonificacionPage() {
                         value={zonificacionForm.retiro_lateral}
                         onChange={(e) => setZonificacionForm({ ...zonificacionForm, retiro_lateral: e.target.value })}
                         placeholder="Ej: 2m"
-                        className="w-full px-3 py-2 rounded-md text-sm"
-                        style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                        className="w-full px-3 py-2 rounded-lg text-sm focus:ring-2 focus:outline-none transition-all duration-200"
+                        style={{ backgroundColor: 'var(--color-sidebar-hover)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
                       />
                     </div>
                   </div>
@@ -866,16 +1004,16 @@ export default function ZonificacionPage() {
                     <button
                       type="button"
                       onClick={() => setShowZonificacionModal(false)}
-                      className="flex-1 py-2 rounded-md text-sm font-medium"
-                      style={{ backgroundColor: 'var(--color-sidebar-hover)', color: 'var(--color-text)' }}
+                      className="flex-1 py-2 rounded-lg text-sm font-medium border transition-all duration-200 hover:scale-105 active:scale-95"
+                      style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
                       disabled={saving}
-                      className="flex-1 py-2 rounded-md text-sm font-medium text-white disabled:opacity-50"
-                      style={{ backgroundColor: 'var(--color-primary)' }}
+                      className="flex-1 py-2 rounded-lg text-sm font-medium disabled:opacity-50 transition-all duration-200 hover:scale-105 active:scale-95"
+                      style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
                     >
                       {saving ? 'Guardando...' : 'Guardar'}
                     </button>
@@ -886,6 +1024,6 @@ export default function ZonificacionPage() {
           </div>
         </div>
       </Transition.Root>
-    </div>
+    </>
   );
 }

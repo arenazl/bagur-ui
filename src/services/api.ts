@@ -131,6 +131,12 @@ export const paymentsAPI = {
     api.get('/payments/overdue'),
   generate: (contractId: number) =>
     api.post(`/payments/generate/${contractId}`),
+  calculateAdjustment: (id: number) =>
+    api.get(`/payments/calculate-adjustment/${id}`),
+  recalculateCAC: (projectId?: number) =>
+    api.post('/payments/recalculate-cac', null, { params: projectId ? { project_id: projectId } : undefined }),
+  liquidacion: (id: number) =>
+    api.get(`/payments/${id}/liquidacion`),
 };
 
 // Documents
@@ -263,6 +269,108 @@ export const notificationsAPI = {
 export const analyticsAPI = {
   dashboard: () =>
     api.get('/analytics/dashboard'),
+  financialHealth: (projectId: number) =>
+    api.get('/analytics/financial-health', { params: { project_id: projectId } }),
+};
+
+// Certificates
+export const certificatesAPI = {
+  list: (params?: any) =>
+    api.get('/certificates', { params }),
+  get: (id: number) =>
+    api.get(`/certificates/${id}`),
+  create: (data: any) =>
+    api.post('/certificates', data),
+  update: (id: number, data: any) =>
+    api.put(`/certificates/${id}`, data),
+  delete: (id: number) =>
+    api.delete(`/certificates/${id}`),
+  stats: (params?: any) =>
+    api.get('/certificates/stats', { params }),
+};
+
+// Work Logs
+export const workLogsAPI = {
+  list: (params?: any) =>
+    api.get('/work-logs', { params }),
+  get: (id: number) =>
+    api.get(`/work-logs/${id}`),
+  create: (data: any) =>
+    api.post('/work-logs', data),
+  update: (id: number, data: any) =>
+    api.put(`/work-logs/${id}`, data),
+  delete: (id: number) =>
+    api.delete(`/work-logs/${id}`),
+};
+
+// Budget Items
+export const budgetAPI = {
+  list: (params?: any) =>
+    api.get('/budget-items', { params }),
+  get: (id: number) =>
+    api.get(`/budget-items/${id}`),
+  create: (data: any) =>
+    api.post('/budget-items', data),
+  update: (id: number, data: any) =>
+    api.put(`/budget-items/${id}`, data),
+  delete: (id: number) =>
+    api.delete(`/budget-items/${id}`),
+  summary: (projectId: number) =>
+    api.get(`/budget-items/summary/${projectId}`),
+};
+
+// Deliveries
+export const deliveriesAPI = {
+  list: (params?: any) =>
+    api.get('/deliveries', { params }),
+  get: (id: number) =>
+    api.get(`/deliveries/${id}`),
+  create: (data: any) =>
+    api.post('/deliveries', data),
+  update: (id: number, data: any) =>
+    api.put(`/deliveries/${id}`, data),
+  delete: (id: number) =>
+    api.delete(`/deliveries/${id}`),
+  stats: (params?: any) =>
+    api.get('/deliveries/stats', { params }),
+};
+
+// Claims
+export const claimsAPI = {
+  list: (params?: any) =>
+    api.get('/claims', { params }),
+  get: (id: number) =>
+    api.get(`/claims/${id}`),
+  create: (data: any) =>
+    api.post('/claims', data),
+  update: (id: number, data: any) =>
+    api.put(`/claims/${id}`, data),
+  delete: (id: number) =>
+    api.delete(`/claims/${id}`),
+  stats: (params?: any) =>
+    api.get('/claims/stats', { params }),
+};
+
+// Stock / Acopios
+export const stockAPI = {
+  list: (params?: any) =>
+    api.get('/stock', { params }),
+  get: (id: number) =>
+    api.get(`/stock/${id}`),
+  create: (data: any) =>
+    api.post('/stock', data),
+  update: (id: number, data: any) =>
+    api.put(`/stock/${id}`, data),
+  delete: (id: number) =>
+    api.delete(`/stock/${id}`),
+  consume: (id: number, data: any) =>
+    api.post(`/stock/${id}/consume`, data),
+  consumptions: (id: number) =>
+    api.get(`/stock/${id}/consumptions`),
+  stats: (params?: any) =>
+    api.get('/stock/stats', { params }),
+  alerts: (params?: any) =>
+    api.get('/stock/alerts', { params }),
 };
 
 export default api;

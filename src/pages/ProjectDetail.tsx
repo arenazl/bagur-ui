@@ -1,4 +1,4 @@
-import { useEffect, useState, Fragment } from 'react';
+import React, { useEffect, useState, Fragment } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { Transition } from '@headlessui/react';
 import {
@@ -20,11 +20,18 @@ import {
   PhoneIcon,
   EnvelopeIcon,
   BanknotesIcon,
+  ChevronDownIcon,
+  ClipboardDocumentListIcon,
+  PencilSquareIcon,
+  KeyIcon,
+  CheckBadgeIcon,
 } from '@heroicons/react/24/outline';
 import { projectsAPI, documentsAPI, providersAPI } from '../services/api';
 import Autocomplete from '../components/Autocomplete';
 import { Project, PROJECT_STATUS } from '../types';
 import DocumentUpload from '../components/DocumentUpload';
+import ProjectDataWizard from '../components/ProjectDataWizard';
+import { useTheme } from '../contexts/ThemeContext';
 
 interface Document {
   id: number;
@@ -61,7 +68,8 @@ export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
   const [project, setProject] = useState<Project | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'info' | 'historia' | 'units' | 'sales' | 'construction' | 'documents'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'units' | 'sales' | 'construction' | 'documents'>('info');
+  const [showHistoria, setShowHistoria] = useState(false);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<TimelineEvent | null>(null);
@@ -70,17 +78,30 @@ export default function ProjectDetail() {
   const [expandedStage, setExpandedStage] = useState<string | null>(null);
   const [stageFormData, setStageFormData] = useState<Record<string, any>>({});
   const [savingStage, setSavingStage] = useState(false);
+  const [showDataWizard, setShowDataWizard] = useState(false);
+  const [wizardTarget, setWizardTarget] = useState<{ stageId: string; fieldKey?: string } | null>(null);
+  const [buttonPulse, setButtonPulse] = useState(false);
+  const { config } = useTheme();
+
+  const openWizardTo = (stageId: string, fieldKey?: string) => {
+    setWizardTarget({ stageId, fieldKey });
+    setButtonPulse(true);
+    setTimeout(() => {
+      setButtonPulse(false);
+      setShowDataWizard(true);
+    }, 600);
+  };
 
   // Definiciones de etapas con sus campos
   const STAGE_DEFINITIONS: Record<string, {
     name: string;
-    icon: string;
+    icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
     color: string;
     fields: { key: string; label: string; type: 'text' | 'date' | 'number' | 'select' | 'textarea' | 'provider'; placeholder?: string; options?: string[]; providerType?: string }[];
   }> = {
     'pre_proyecto': {
       name: 'Pre-Proyecto',
-      icon: '📋',
+      icon: ClipboardDocumentListIcon,
       color: 'bg-gray-500',
       fields: [
         { key: 'estudio_mercado', label: 'Estudio de Mercado', type: 'select', options: ['Pendiente', 'En curso', 'Completado'] },
@@ -93,7 +114,7 @@ export default function ProjectDetail() {
     },
     'proyecto': {
       name: 'Proyecto',
-      icon: '📐',
+      icon: PencilSquareIcon,
       color: 'bg-blue-500',
       fields: [
         { key: 'arquitecto', label: 'Arquitecto', type: 'provider', placeholder: 'Buscar arquitecto...', providerType: 'arquitecto' },
@@ -108,7 +129,7 @@ export default function ProjectDetail() {
     },
     'construccion': {
       name: 'Construcción',
-      icon: '🏗️',
+      icon: WrenchScrewdriverIcon,
       color: 'bg-amber-500',
       fields: [
         { key: 'contratista', label: 'Contratista Principal', type: 'provider', placeholder: 'Buscar contratista...', providerType: 'contratista' },
@@ -123,7 +144,7 @@ export default function ProjectDetail() {
     },
     'entrega': {
       name: 'Entrega',
-      icon: '🔑',
+      icon: KeyIcon,
       color: 'bg-green-500',
       fields: [
         { key: 'fecha_habilitacion', label: 'Fecha Habilitación', type: 'date' },
@@ -137,7 +158,7 @@ export default function ProjectDetail() {
     },
     'completado': {
       name: 'Completado',
-      icon: '✅',
+      icon: CheckBadgeIcon,
       color: 'bg-emerald-500',
       fields: [
         { key: 'fecha_cierre', label: 'Fecha de Cierre', type: 'date' },
@@ -196,15 +217,19 @@ export default function ProjectDetail() {
 
   const getStatusBadge = (status: string) => {
     const colors: Record<string, string> = {
-      pre_proyecto: 'bg-gray-100 text-gray-800',
-      proyecto: 'bg-blue-100 text-blue-800',
-      construccion: 'bg-amber-100 text-amber-800',
-      entrega: 'bg-green-100 text-green-800',
-      completado: 'bg-emerald-100 text-emerald-800',
+      pre_proyecto: '#64748B',
+      proyecto: '#3B82F6',
+      construccion: '#F59E0B',
+      entrega: '#14B8A6',
+      completado: '#22C55E',
     };
+    const c = colors[status] || '#64748B';
     const label = PROJECT_STATUS.find(s => s.value === status)?.label || status;
     return (
-      <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${colors[status] || 'bg-gray-100'}`}>
+      <span
+        className="inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold"
+        style={{ backgroundColor: `${c}25`, color: c, border: `1px solid ${c}40` }}
+      >
         {label}
       </span>
     );
@@ -254,9 +279,36 @@ export default function ProjectDetail() {
     );
   }
 
+  // ── Missing required fields per tab ──
+  const getMissingCount = (tabKey: string): number => {
+    if (!project) return 0;
+    switch (tabKey) {
+      case 'info': {
+        const required = ['address', 'city', 'description', 'total_floors', 'estimated_budget', 'start_date'] as const;
+        return required.filter(f => !(project as any)[f]).length;
+      }
+      case 'historia': {
+        // Count missing fields for current stage + previous stages
+        const stageOrder = ['pre_proyecto', 'proyecto', 'construccion', 'entrega', 'completado'];
+        const currentIdx = stageOrder.indexOf(project.status || 'pre_proyecto');
+        const stagesData = (project as any).stages_data || {};
+        let missing = 0;
+        for (let i = 0; i <= currentIdx; i++) {
+          const key = stageOrder[i];
+          const def = STAGE_DEFINITIONS[key];
+          if (!def) continue;
+          const data = stagesData[key] || {};
+          missing += def.fields.filter(f => f.key !== 'notas' && !data[f.key]).length;
+        }
+        return missing;
+      }
+      default:
+        return 0;
+    }
+  };
+
   const tabs = [
     { key: 'info', label: 'Info', icon: DocumentTextIcon },
-    { key: 'historia', label: 'Historia', icon: ClockIcon },
     { key: 'units', label: 'Unidades', icon: BuildingOffice2Icon },
     { key: 'sales', label: 'Ventas', icon: CurrencyDollarIcon },
     { key: 'construction', label: 'Obra', icon: WrenchScrewdriverIcon },
@@ -331,6 +383,18 @@ export default function ProjectDetail() {
           </div>
           <p className="text-sm mt-1" style={{ color: 'var(--color-text-secondary)' }}>{project.code}</p>
         </div>
+        <button
+          onClick={() => setShowDataWizard(true)}
+          className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all duration-300 active:scale-95 flex-shrink-0"
+          style={{
+            background: `linear-gradient(135deg, ${config.primary}, ${config.primaryHover})`,
+            color: config.primaryForeground,
+            boxShadow: buttonPulse ? `0 4px 28px ${config.primary}70` : `0 4px 12px ${config.primary}30`,
+            transform: buttonPulse ? 'scale(1.1)' : 'scale(1)',
+          }}
+        >
+          <ChartBarIcon className="h-4 w-4" /> Completar Datos
+        </button>
       </div>
 
       {/* Stats Cards */}
@@ -386,178 +450,54 @@ export default function ProjectDetail() {
         </div>
       </div>
 
-      {/* Tabs */}
+      {/* Historia - Sección colapsable separada */}
       <div className="rounded-xl shadow overflow-hidden" style={{ backgroundColor: 'var(--color-card)' }}>
-        <div className="border-b overflow-x-auto" style={{ borderColor: 'var(--color-border)' }}>
-          <nav className="flex -mb-px min-w-max">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.key;
+        <button
+          onClick={() => setShowHistoria(!showHistoria)}
+          className="w-full flex items-center justify-between px-6 py-4 transition-colors"
+          style={{ borderBottom: showHistoria ? '1px solid var(--color-border)' : 'none' }}
+          onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--color-sidebar-hover)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+        >
+          <div className="flex items-center gap-3">
+            <ClockIcon className="h-5 w-5" style={{ color: 'var(--color-primary)' }} />
+            <span className="font-semibold" style={{ color: 'var(--color-text)' }}>Historia del Proyecto</span>
+            {(() => {
+              const stageOrder = ['pre_proyecto', 'proyecto', 'construccion', 'entrega', 'completado'];
+              const currentIdx = stageOrder.indexOf(project.status || 'pre_proyecto');
+              const currentStage = STAGE_DEFINITIONS[stageOrder[currentIdx]];
+              const totalStages = stageOrder.length;
+              const completedStages = stageOrder.filter((_, i) => i < currentIdx).length;
               return (
-                <button
-                  key={tab.key}
-                  onClick={() => handleTabChange(tab.key)}
-                  className="flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
-                  style={{
-                    borderColor: isActive ? 'var(--color-primary)' : 'transparent',
-                    color: isActive ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                  }}
-                >
-                  <Icon className="h-5 w-5" />
-                  <span className="hidden sm:inline">{tab.label}</span>
-                </button>
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: `${config.primary}15`, color: config.primary }}>
+                  {currentStage && <currentStage.icon className="h-3.5 w-3.5 inline" />} {currentStage?.name} — {completedStages}/{totalStages}
+                </span>
               );
-            })}
-          </nav>
-        </div>
+            })()}
+            {getMissingCount('historia') > 0 && (
+              <span
+                className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-[10px] font-bold text-white"
+                style={{ backgroundColor: config.warning }}
+              >
+                {getMissingCount('historia')}
+              </span>
+            )}
+          </div>
+          <ChevronDownIcon
+            className="h-5 w-5 transition-transform duration-200"
+            style={{
+              color: 'var(--color-text-secondary)',
+              transform: showHistoria ? 'rotate(180deg)' : 'rotate(0deg)',
+            }}
+          />
+        </button>
 
-        <div className="p-6">
-          {activeTab === 'info' && (
-            <div className="space-y-6">
-              {/* Project Basic Info */}
-              <div>
-                <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
-                  Información del Proyecto
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Código</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.code}</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Tipo</p>
-                    <p className="font-semibold capitalize" style={{ color: 'var(--color-text)' }}>{project.project_type?.replace('_', ' ') || 'No definido'}</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Estado</p>
-                    {getStatusBadge(project.status)}
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Unidades Totales</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.total_units}</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Pisos</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.total_floors || 'No definido'}</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Avance</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.progress_percentage || 0}%</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Location Info */}
-              <div>
-                <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
-                  Ubicación
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Dirección</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.address || 'No definida'}</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Ciudad</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.city || 'No definida'}</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Provincia</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.province || 'No definida'}</p>
-                  </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Barrio</p>
-                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.neighborhood || 'No definido'}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Description */}
-              {project.description && (
-                <div>
-                  <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
-                    Descripción
-                  </h3>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <p style={{ color: 'var(--color-text)' }}>{project.description}</p>
-                  </div>
-                </div>
-              )}
-
-              {/* Stages Data */}
-              {(project as any).stages_data && Object.keys((project as any).stages_data).length > 0 && (
-                <div>
-                  <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
-                    Datos por Etapa
-                  </h3>
-                  <div className="space-y-4">
-                    {Object.entries((project as any).stages_data).map(([stageName, stageData]: [string, any]) => {
-                      const stageLabels: Record<string, string> = {
-                        'pre_proyecto': 'Pre-Proyecto',
-                        'proyecto': 'Proyecto',
-                        'construccion': 'Construcción',
-                        'entrega': 'Entrega',
-                        'completado': 'Completado'
-                      };
-                      const hasData = stageData && Object.keys(stageData).some(k => k !== 'files' && stageData[k]);
-                      if (!hasData) return null;
-
-                      return (
-                        <div key={stageName} className="p-4 rounded-xl border" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-card)' }}>
-                          <h4 className="font-semibold mb-3" style={{ color: 'var(--color-primary)' }}>
-                            {stageLabels[stageName] || stageName}
-                          </h4>
-                          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                            {Object.entries(stageData).map(([key, value]: [string, any]) => {
-                              if (key === 'files' || !value) return null;
-                              const fieldLabels: Record<string, string> = {
-                                estudio_mercado: 'Estudio de Mercado',
-                                factibilidad: 'Factibilidad',
-                                valor_terreno: 'Valor Terreno',
-                                superficie_terreno: 'Superficie',
-                                consultor: 'Consultor',
-                                arquitecto: 'Arquitecto',
-                                estudio: 'Estudio',
-                                fecha_planos: 'Fecha Planos',
-                                estado_planos: 'Estado Planos',
-                                permiso_municipal: 'Permiso Municipal',
-                                expediente: 'Expediente',
-                                contratista: 'Contratista',
-                                director_obra: 'Director de Obra',
-                                fecha_inicio: 'Inicio Obra',
-                                fecha_fin_est: 'Fin Estimado',
-                                presupuesto_obra: 'Presupuesto',
-                                avance_actual: 'Avance',
-                                etapa_actual: 'Etapa Actual',
-                                notas: 'Notas'
-                              };
-                              return (
-                                <div key={key}>
-                                  <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{fieldLabels[key] || key}</p>
-                                  <p className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>{String(value)}</p>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'historia' && (
+        {showHistoria && (
+          <div className="p-6">
             <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-                  Historia del Proyecto
-                </h3>
-                <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                  Toca cada etapa para editar
-                </p>
-              </div>
+              <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                Toca cada etapa para editar
+              </p>
 
               {/* Etapas Timeline */}
               <div className="relative">
@@ -569,7 +509,6 @@ export default function ProjectDetail() {
 
                   return (
                     <div key={stageKey} className="relative">
-                      {/* Línea conectora - oculta en móvil */}
                       {idx < Object.keys(STAGE_DEFINITIONS).length - 1 && (
                         <div
                           className="absolute left-4 sm:left-5 top-10 sm:top-12 w-0.5 h-full -ml-px hidden sm:block"
@@ -577,7 +516,6 @@ export default function ProjectDetail() {
                         />
                       )}
 
-                      {/* Hito de etapa */}
                       <div className="relative pb-4 sm:pb-6">
                         <button
                           onClick={() => handleStageExpand(stageKey)}
@@ -594,7 +532,7 @@ export default function ProjectDetail() {
                             {status === 'completed' ? (
                               <CheckCircleIcon className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
                             ) : (
-                              <span className="text-sm sm:text-lg">{stage.icon}</span>
+                              <stage.icon className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
                             )}
                           </div>
                           <div className="flex-1 text-left min-w-0">
@@ -627,7 +565,6 @@ export default function ProjectDetail() {
                           </div>
                         </button>
 
-                        {/* Formulario expandido - responsivo */}
                         {isExpanded && (
                           <div
                             className="ml-0 sm:ml-11 md:ml-14 mt-2 p-3 sm:p-4 rounded-xl border"
@@ -716,8 +653,8 @@ export default function ProjectDetail() {
                               <button
                                 onClick={() => handleSaveStage(stageKey)}
                                 disabled={savingStage}
-                                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50"
-                                style={{ backgroundColor: 'var(--color-primary)' }}
+                                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-lg text-sm font-medium disabled:opacity-50"
+                                style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
                               >
                                 {savingStage ? 'Guardando...' : 'Guardar'}
                               </button>
@@ -729,6 +666,155 @@ export default function ProjectDetail() {
                   );
                 })}
               </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Tabs */}
+      <div className="rounded-xl shadow overflow-hidden" style={{ backgroundColor: 'var(--color-card)' }}>
+        <div className="border-b overflow-x-auto" style={{ borderColor: 'var(--color-border)' }}>
+          <nav className="flex -mb-px min-w-max">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.key;
+              const missing = getMissingCount(tab.key);
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => handleTabChange(tab.key)}
+                  className="relative flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap"
+                  style={{
+                    borderColor: isActive ? 'var(--color-primary)' : 'transparent',
+                    color: isActive ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+                  }}
+                >
+                  <Icon className="h-5 w-5" />
+                  <span className="hidden sm:inline">{tab.label}</span>
+                  {missing > 0 && (
+                    <span
+                      className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-[10px] font-bold text-white"
+                      style={{ backgroundColor: config.warning }}
+                    >
+                      {missing}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="p-6">
+          {activeTab === 'info' && (
+            <div className="space-y-6">
+              {/* Project Basic Info */}
+              <div>
+                <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
+                  Información del Proyecto
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Código</p>
+                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.code}</p>
+                  </div>
+                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Tipo</p>
+                    <p className="font-semibold capitalize" style={{ color: 'var(--color-text)' }}>{project.project_type?.replace('_', ' ') || 'No definido'}</p>
+                  </div>
+                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Estado</p>
+                    {getStatusBadge(project.status)}
+                  </div>
+                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Unidades Totales</p>
+                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.total_units}</p>
+                  </div>
+                  <div
+                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    onClick={() => openWizardTo('info_general', 'total_floors')}
+                  >
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+                      Pisos
+                      <PencilSquareIcon className="h-3 w-3 opacity-0 group-hover:opacity-100 inline ml-1.5 transition-opacity" style={{ color: config.primary }} />
+                    </p>
+                    <p className="font-semibold" style={{ color: project.total_floors ? 'var(--color-text)' : config.warning }}>{project.total_floors || 'No definido'}</p>
+                  </div>
+                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Avance</p>
+                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.progress_percentage || 0}%</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Location Info */}
+              <div>
+                <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
+                  Ubicación
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div
+                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    onClick={() => openWizardTo('info_general', 'address')}
+                  >
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+                      Dirección
+                      <PencilSquareIcon className="h-3 w-3 opacity-0 group-hover:opacity-100 inline ml-1.5 transition-opacity" style={{ color: config.primary }} />
+                    </p>
+                    <p className="font-semibold" style={{ color: project.address ? 'var(--color-text)' : config.warning }}>{project.address || 'No definida'}</p>
+                  </div>
+                  <div
+                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    onClick={() => openWizardTo('info_general', 'city')}
+                  >
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+                      Ciudad
+                      <PencilSquareIcon className="h-3 w-3 opacity-0 group-hover:opacity-100 inline ml-1.5 transition-opacity" style={{ color: config.primary }} />
+                    </p>
+                    <p className="font-semibold" style={{ color: project.city ? 'var(--color-text)' : config.warning }}>{project.city || 'No definida'}</p>
+                  </div>
+                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Provincia</p>
+                    <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.province || 'No definida'}</p>
+                  </div>
+                  <div
+                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    onClick={() => openWizardTo('info_general', 'neighborhood')}
+                  >
+                    <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+                      Barrio
+                      <PencilSquareIcon className="h-3 w-3 opacity-0 group-hover:opacity-100 inline ml-1.5 transition-opacity" style={{ color: config.primary }} />
+                    </p>
+                    <p className="font-semibold" style={{ color: project.neighborhood ? 'var(--color-text)' : config.warning }}>{project.neighborhood || 'No definido'}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
+                  Descripción
+                </h3>
+                <div
+                  className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
+                  style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                  onClick={() => openWizardTo('info_general', 'description')}
+                >
+                  {project.description ? (
+                    <p style={{ color: 'var(--color-text)' }}>{project.description}</p>
+                  ) : (
+                    <p className="italic" style={{ color: config.warning }}>
+                      Sin descripción — click para agregar
+                      <PencilSquareIcon className="h-3 w-3 opacity-0 group-hover:opacity-100 inline ml-1.5 transition-opacity" style={{ color: config.primary }} />
+                    </p>
+                  )}
+                </div>
+              </div>
+
             </div>
           )}
 
@@ -1103,6 +1189,17 @@ export default function ProjectDetail() {
           </div>
         </div>
       </Transition.Root>
+
+      {/* Dynamic Data Wizard */}
+      {project && (
+        <ProjectDataWizard
+          isOpen={showDataWizard}
+          onClose={() => { setShowDataWizard(false); setWizardTarget(null); }}
+          project={project}
+          onSaved={(updated) => setProject(updated)}
+          initialTarget={wizardTarget || undefined}
+        />
+      )}
     </div>
   );
 }

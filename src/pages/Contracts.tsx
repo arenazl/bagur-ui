@@ -1,88 +1,45 @@
-import { useState } from 'react';
-import { PlusIcon, DocumentTextIcon, EyeIcon, DocumentArrowDownIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { useState, useEffect } from 'react';
+import {
+  DocumentTextIcon,
+  EyeIcon,
+  DocumentArrowDownIcon,
+  CurrencyDollarIcon,
+  CalendarDaysIcon,
+  UserIcon,
+  BuildingOfficeIcon,
+  HashtagIcon,
+  BookmarkIcon,
+  ClipboardDocumentCheckIcon,
+  CheckBadgeIcon,
+  XCircleIcon,
+  DocumentCheckIcon,
+  PencilSquareIcon,
+} from '@heroicons/react/24/outline';
 import DocumentUpload from '../components/DocumentUpload';
-import { documentsAPI } from '../services/api';
+import { contractsAPI, documentsAPI } from '../services/api';
+import { Contract, CONTRACT_STATUS } from '../types';
+import {
+  ABMPage,
+  ABMTable,
+  ABMTableColumn,
+  ABMTableAction,
+  ABMCard,
+  ABMField,
+  ABMFieldGrid,
+  ABMDivider,
+} from '../components/ui/ABMPage';
+import { useTheme } from '../contexts/ThemeContext';
+import { toast } from 'sonner';
 
-interface Contract {
-  id: number;
-  contract_number: string;
-  unit_number: string;
-  project_name: string;
-  client_name: string;
-  contract_type: string;
-  status: string;
-  total_amount: number;
-  currency: string;
-  signed_date: string;
-  delivery_date?: string;
-}
-
-// Mock data - will be replaced with API calls
-const mockContracts: Contract[] = [
-  {
-    id: 1,
-    contract_number: 'CTR-2024-001',
-    unit_number: '201',
-    project_name: 'Torre Mirador',
-    client_name: 'Roberto Martinez',
-    contract_type: 'boleto',
-    status: 'vigente',
-    total_amount: 95000,
-    currency: 'USD',
-    signed_date: '2024-03-15',
-    delivery_date: '2025-12-30',
-  },
-  {
-    id: 2,
-    contract_number: 'CTR-2024-002',
-    unit_number: '305',
-    project_name: 'Edificio Sol',
-    client_name: 'Laura Fernandez',
-    contract_type: 'reserva',
-    status: 'pendiente_firma',
-    total_amount: 120000,
-    currency: 'USD',
-    signed_date: '2024-11-01',
-  },
-  {
-    id: 3,
-    contract_number: 'CTR-2024-003',
-    unit_number: '102',
-    project_name: 'Torre Mirador',
-    client_name: 'Carlos Gomez',
-    contract_type: 'boleto',
-    status: 'vigente',
-    total_amount: 85000,
-    currency: 'USD',
-    signed_date: '2024-02-20',
-    delivery_date: '2025-06-15',
-  },
-  {
-    id: 4,
-    contract_number: 'CTR-2024-004',
-    unit_number: '501',
-    project_name: 'Las Acacias',
-    client_name: 'Maria Inversora',
-    contract_type: 'escritura',
-    status: 'completado',
-    total_amount: 150000,
-    currency: 'USD',
-    signed_date: '2024-01-10',
-  },
-];
-
-const CONTRACT_STATUS = [
-  { value: 'pendiente_firma', label: 'Pendiente Firma' },
-  { value: 'vigente', label: 'Vigente' },
-  { value: 'completado', label: 'Completado' },
-  { value: 'cancelado', label: 'Cancelado' },
-];
+// ── Constants ───────────────────────────────────────────────────────────────
 
 const CONTRACT_TYPES = [
-  { value: 'reserva', label: 'Reserva' },
+  { value: 'fideicomiso', label: 'Fideicomiso' },
   { value: 'boleto', label: 'Boleto' },
   { value: 'escritura', label: 'Escritura' },
 ];
+
+// ── Badge helpers ───────────────────────────────────────────────────────────
 
 interface Document {
   id: number;
@@ -95,14 +52,108 @@ interface Document {
   created_at: string;
 }
 
+const getStatusBadge = (status: string) => {
+  const colors: Record<string, string> = {
+    reserva: 'bg-yellow-100 text-yellow-800',
+    boleto: 'bg-blue-100 text-blue-800',
+    activo: 'bg-green-100 text-green-800',
+    completado: 'bg-emerald-100 text-emerald-800',
+    cancelado: 'bg-red-100 text-red-800',
+  };
+  const label = CONTRACT_STATUS.find((s) => s.value === status)?.label || status;
+  return (
+    <span
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-gray-100'}`}
+    >
+      {label}
+    </span>
+  );
+};
+
+const getTypeBadge = (type: string) => {
+  const colors: Record<string, string> = {
+    fideicomiso: 'bg-purple-100 text-purple-800',
+    boleto: 'bg-indigo-100 text-indigo-800',
+    escritura: 'bg-emerald-100 text-emerald-800',
+  };
+  const label = CONTRACT_TYPES.find((t) => t.value === type)?.label || type;
+  return (
+    <span
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[type] || 'bg-gray-100'}`}
+    >
+      {label}
+    </span>
+  );
+};
+
+// ── Stats card component ────────────────────────────────────────────────────
+
+function StatCard({
+  label,
+  count,
+  iconBg,
+  iconColor,
+}: {
+  label: string;
+  count: number;
+  iconBg: string;
+  iconColor: string;
+}) {
+  return (
+    <div
+      className="rounded-xl p-4 transition-all duration-200"
+      style={{ backgroundColor: 'var(--color-card)', border: '1px solid var(--color-border)' }}
+    >
+      <div className="flex items-center gap-3">
+        <div className={`flex-shrink-0 rounded-lg p-2.5 ${iconBg}`}>
+          <DocumentTextIcon className={`h-5 w-5 ${iconColor}`} />
+        </div>
+        <div>
+          <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+            {label}
+          </p>
+          <p className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>
+            {count}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main component ──────────────────────────────────────────────────────────
+
 export default function Contracts() {
-  const [contracts] = useState<Contract[]>(mockContracts);
-  const [loading] = useState(false);
-  const [filter, setFilter] = useState('');
+  const { config } = useTheme();
+  const [contracts, setContracts] = useState<Contract[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
+
+  // ── Load contracts ──
+
+  useEffect(() => {
+    loadContracts();
+  }, []);
+
+  const loadContracts = async () => {
+    setLoading(true);
+    try {
+      const response = await contractsAPI.list();
+      setContracts(response.data);
+    } catch (error) {
+      console.error('Error loading contracts:', error);
+      toast.error('Error al cargar contratos');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── Document loading ──
 
   const loadDocuments = async (contractId: number) => {
     setLoadingDocs(true);
@@ -127,373 +178,407 @@ export default function Contracts() {
     setDocuments([]);
   };
 
-  const getStatusBadge = (status: string) => {
-    const colors: Record<string, string> = {
-      pendiente_firma: 'bg-yellow-100 text-yellow-800',
-      vigente: 'bg-green-100 text-green-800',
-      completado: 'bg-blue-100 text-blue-800',
-      cancelado: 'bg-red-100 text-red-800',
-    };
-    const label = CONTRACT_STATUS.find(s => s.value === status)?.label || status;
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-gray-100'}`}>
-        {label}
-      </span>
-    );
-  };
+  // ── Filtering ──
 
-  const getTypeBadge = (type: string) => {
-    const colors: Record<string, string> = {
-      reserva: 'bg-purple-100 text-purple-800',
-      boleto: 'bg-indigo-100 text-indigo-800',
-      escritura: 'bg-emerald-100 text-emerald-800',
-    };
-    const label = CONTRACT_TYPES.find(t => t.value === type)?.label || type;
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[type] || 'bg-gray-100'}`}>
-        {label}
-      </span>
-    );
-  };
-
-  const filteredContracts = contracts.filter(contract => {
-    if (filter && contract.status !== filter) return false;
+  const filteredContracts = contracts.filter((contract) => {
+    if (statusFilter && contract.status !== statusFilter) return false;
     if (typeFilter && contract.contract_type !== typeFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      return (
+        contract.contract_number.toLowerCase().includes(q) ||
+        (contract.client_name || '').toLowerCase().includes(q) ||
+        (contract.project_name || '').toLowerCase().includes(q) ||
+        (contract.unit_code || '').toLowerCase().includes(q)
+      );
+    }
     return true;
   });
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--color-primary)' }}></div>
-      </div>
-    );
-  }
+  // ── Table columns ──
 
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="md:flex md:items-center md:justify-between">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-2xl font-bold leading-7 sm:truncate sm:text-3xl" style={{ color: 'var(--color-text)' }}>
-            Contratos
-          </h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            Reservas, boletos de compraventa y escrituras
-          </p>
+  const columns: ABMTableColumn<Contract>[] = [
+    {
+      key: 'contract_number',
+      header: 'Contrato',
+      sortable: true,
+      render: (c) => (
+        <div>
+          <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
+            {c.contract_number}
+          </div>
+          <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            {c.reservation_date ? `Reserva: ${new Date(c.reservation_date).toLocaleDateString('es-AR')}` : ''}
+          </div>
         </div>
-        <div className="mt-4 flex md:ml-4 md:mt-0">
+      ),
+    },
+    {
+      key: 'unit',
+      header: 'Unidad / Proyecto',
+      sortable: true,
+      sortValue: (c) => c.unit_code || '',
+      render: (c) => (
+        <div>
+          <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
+            {c.unit_code || '-'}
+          </div>
+          <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            {c.project_name || '-'}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'client_name',
+      header: 'Cliente',
+      sortable: true,
+      render: (c) => (
+        <span className="text-sm" style={{ color: 'var(--color-text)' }}>
+          {c.client_name || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'contract_type',
+      header: 'Tipo',
+      sortable: true,
+      render: (c) => getTypeBadge(c.contract_type),
+    },
+    {
+      key: 'total_price',
+      header: 'Monto',
+      sortable: true,
+      render: (c) => (
+        <span className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
+          {c.currency} ${Number(c.total_price).toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Estado',
+      sortable: true,
+      render: (c) => getStatusBadge(c.status),
+    },
+  ];
+
+  // ── Filter pills (secondaryFilters) ──
+
+  const STATUS_FILTER_CFG: Record<string, { icon: React.ReactNode; color: string }> = {
+    reserva: { icon: <BookmarkIcon className="h-3.5 w-3.5" />, color: '#a78bfa' },
+    boleto: { icon: <ClipboardDocumentCheckIcon className="h-3.5 w-3.5" />, color: config.warning },
+    activo: { icon: <CheckBadgeIcon className="h-3.5 w-3.5" />, color: config.success },
+    completado: { icon: <DocumentCheckIcon className="h-3.5 w-3.5" />, color: config.primary },
+    cancelado: { icon: <XCircleIcon className="h-3.5 w-3.5" />, color: config.danger },
+  };
+
+  const TYPE_FILTER_CFG: Record<string, { icon: React.ReactNode; color: string }> = {
+    fideicomiso: { icon: <BookmarkIcon className="h-3.5 w-3.5" />, color: '#a78bfa' },
+    boleto: { icon: <PencilSquareIcon className="h-3.5 w-3.5" />, color: config.warning },
+    escritura: { icon: <DocumentTextIcon className="h-3.5 w-3.5" />, color: config.success },
+  };
+
+  const filterPills = (
+    <div className="flex flex-wrap gap-4">
+      <div>
+        <label className="block text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+          Estado
+        </label>
+        <div className="flex flex-wrap gap-1.5">
           <button
-            type="button"
-            className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors"
-            style={{ backgroundColor: 'var(--color-primary)' }}
+            onClick={() => setStatusFilter('')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
+            style={{
+              backgroundColor: !statusFilter ? 'var(--color-primary)' : 'var(--color-background)',
+              color: !statusFilter ? 'var(--color-primary-foreground)' : 'var(--color-text-secondary)',
+              border: `1px solid ${!statusFilter ? 'var(--color-primary)' : 'var(--color-border)'}`,
+            }}
           >
-            <PlusIcon className="-ml-0.5 mr-1.5 h-5 w-5" aria-hidden="true" />
-            Nueva Reserva
+            Todos
           </button>
-        </div>
-      </div>
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-4">
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-purple-100 p-3">
-              <DocumentTextIcon className="h-6 w-6 text-purple-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Reservas</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                {contracts.filter(c => c.contract_type === 'reserva').length}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-indigo-100 p-3">
-              <DocumentTextIcon className="h-6 w-6 text-indigo-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Boletos</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                {contracts.filter(c => c.contract_type === 'boleto').length}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-emerald-100 p-3">
-              <DocumentTextIcon className="h-6 w-6 text-emerald-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Escrituras</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                {contracts.filter(c => c.contract_type === 'escritura').length}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-green-100 p-3">
-              <DocumentTextIcon className="h-6 w-6 text-green-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Vigentes</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                {contracts.filter(c => c.status === 'vigente').length}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="shadow rounded-lg p-4 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-        <div className="flex flex-wrap gap-4">
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Estado</label>
-            <div className="flex flex-wrap gap-2">
+          {CONTRACT_STATUS.map((s) => {
+            const cfg = STATUS_FILTER_CFG[s.value];
+            const isActive = statusFilter === s.value;
+            return (
               <button
-                onClick={() => setFilter('')}
-                className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
+                key={s.value}
+                onClick={() => setStatusFilter(s.value)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
                 style={{
-                  backgroundColor: !filter ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-                  color: !filter ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+                  backgroundColor: isActive ? `${cfg?.color}20` : 'var(--color-background)',
+                  color: isActive ? cfg?.color : 'var(--color-text-secondary)',
+                  border: `1px solid ${isActive ? cfg?.color : 'var(--color-border)'}`,
                 }}
               >
-                Todos
+                {cfg?.icon}
+                {s.label}
               </button>
-              {CONTRACT_STATUS.map((status) => (
-                <button
-                  key={status.value}
-                  onClick={() => setFilter(status.value)}
-                  className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
-                  style={{
-                    backgroundColor: filter === status.value ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-                    color: filter === status.value ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                  }}
-                >
-                  {status.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Tipo</label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => setTypeFilter('')}
-                className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
-                style={{
-                  backgroundColor: !typeFilter ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-                  color: !typeFilter ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                }}
-              >
-                Todos
-              </button>
-              {CONTRACT_TYPES.map((type) => (
-                <button
-                  key={type.value}
-                  onClick={() => setTypeFilter(type.value)}
-                  className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
-                  style={{
-                    backgroundColor: typeFilter === type.value ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-                    color: typeFilter === type.value ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-                  }}
-                >
-                  {type.label}
-                </button>
-              ))}
-            </div>
-          </div>
+            );
+          })}
         </div>
       </div>
+      <div>
+        <label className="block text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+          Tipo
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            onClick={() => setTypeFilter('')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
+            style={{
+              backgroundColor: !typeFilter ? 'var(--color-primary)' : 'var(--color-background)',
+              color: !typeFilter ? 'var(--color-primary-foreground)' : 'var(--color-text-secondary)',
+              border: `1px solid ${!typeFilter ? 'var(--color-primary)' : 'var(--color-border)'}`,
+            }}
+          >
+            Todos
+          </button>
+          {CONTRACT_TYPES.map((t) => {
+            const cfg = TYPE_FILTER_CFG[t.value];
+            const isActive = typeFilter === t.value;
+            return (
+              <button
+                key={t.value}
+                onClick={() => setTypeFilter(t.value)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
+                style={{
+                  backgroundColor: isActive ? `${cfg?.color}20` : 'var(--color-background)',
+                  color: isActive ? cfg?.color : 'var(--color-text-secondary)',
+                  border: `1px solid ${isActive ? cfg?.color : 'var(--color-border)'}`,
+                }}
+              >
+                {cfg?.icon}
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
 
-      {/* Contracts Table */}
-      {filteredContracts.length === 0 ? (
-        <div className="text-center py-12 shadow rounded-lg transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <DocumentTextIcon className="mx-auto h-12 w-12" style={{ color: 'var(--color-text-secondary)' }} />
-          <h3 className="mt-2 text-sm font-semibold" style={{ color: 'var(--color-text)' }}>No hay contratos</h3>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>Comienza creando una nueva reserva.</p>
+  // ── Stats cards row ──
+
+  const statsRow = (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <StatCard
+        label="Reservas"
+        count={contracts.filter((c) => c.status === 'reserva').length}
+        iconBg="bg-purple-100"
+        iconColor="text-purple-600"
+      />
+      <StatCard
+        label="Boletos"
+        count={contracts.filter((c) => c.status === 'boleto').length}
+        iconBg="bg-indigo-100"
+        iconColor="text-indigo-600"
+      />
+      <StatCard
+        label="Activos"
+        count={contracts.filter((c) => c.status === 'activo').length}
+        iconBg="bg-green-100"
+        iconColor="text-green-600"
+      />
+      <StatCard
+        label="Completados"
+        count={contracts.filter((c) => c.status === 'completado').length}
+        iconBg="bg-emerald-100"
+        iconColor="text-emerald-600"
+      />
+    </div>
+  );
+
+  // ── Sheet content (contract detail) ──
+
+  const sheetDetailContent = selectedContract ? (
+    <div className="space-y-5">
+      <ABMFieldGrid columns={2}>
+        <ABMField
+          label="Unidad"
+          value={selectedContract.unit_code || '-'}
+          icon={<HashtagIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+        />
+        <ABMField
+          label="Tipo"
+          value={getTypeBadge(selectedContract.contract_type)}
+          icon={<DocumentTextIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+        />
+        <ABMField
+          label="Monto Total"
+          value={`${selectedContract.currency} $${Number(selectedContract.total_price).toLocaleString()}`}
+          icon={<CurrencyDollarIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+        />
+        <ABMField
+          label="Estado"
+          value={getStatusBadge(selectedContract.status)}
+          icon={<DocumentTextIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+        />
+        <ABMField
+          label="Cliente"
+          value={selectedContract.client_name || '-'}
+          icon={<UserIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+        />
+        <ABMField
+          label="Proyecto"
+          value={selectedContract.project_name || '-'}
+          icon={<BuildingOfficeIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+        />
+        <ABMField
+          label="Total Pagado"
+          value={`${selectedContract.currency} $${Number(selectedContract.total_paid).toLocaleString()}`}
+          icon={<CurrencyDollarIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+        />
+        {selectedContract.estimated_delivery_date && (
+          <ABMField
+            label="Entrega Estimada"
+            value={new Date(selectedContract.estimated_delivery_date).toLocaleDateString('es-AR')}
+            icon={<CalendarDaysIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />}
+          />
+        )}
+      </ABMFieldGrid>
+
+      <ABMDivider title="Documentos Adjuntos" />
+
+      {loadingDocs ? (
+        <div className="flex justify-center py-8">
+          <div
+            className="animate-spin rounded-full h-8 w-8 border-4 border-t-transparent"
+            style={{ borderColor: 'var(--color-border)', borderTopColor: 'var(--color-primary)' }}
+          />
         </div>
       ) : (
-        <div className="shadow rounded-lg overflow-hidden transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <table className="min-w-full divide-y" style={{ borderColor: 'var(--color-border)' }}>
-            <thead style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Contrato
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Unidad / Proyecto
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Cliente
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Tipo
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Monto
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Estado
-                </th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
-              {filteredContracts.map((contract) => (
-                <tr key={contract.id} className="transition-colors hover:opacity-80">
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-                      {contract.contract_number}
-                    </div>
-                    <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                      Firmado: {new Date(contract.signed_date).toLocaleDateString('es-AR')}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-                      Unidad {contract.unit_number}
-                    </div>
-                    <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                      {contract.project_name}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm" style={{ color: 'var(--color-text)' }}>
-                      {contract.client_name}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    {getTypeBadge(contract.contract_type)}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-                      {contract.currency} ${contract.total_amount.toLocaleString()}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    {getStatusBadge(contract.status)}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                    <button
-                      onClick={() => openContractDetail(contract)}
-                      className="mr-3 transition-colors"
-                      style={{ color: 'var(--color-primary)' }}
-                      title="Ver detalles y documentos"
-                    >
-                      <EyeIcon className="h-5 w-5" />
-                    </button>
-                    <button className="transition-colors" style={{ color: 'var(--color-text-secondary)' }}>
-                      <DocumentArrowDownIcon className="h-5 w-5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Contract Detail Modal */}
-      {selectedContract && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="flex min-h-screen items-end justify-center px-4 pt-4 pb-20 text-center sm:block sm:p-0">
-            {/* Overlay */}
-            <div
-              className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity"
-              onClick={closeContractDetail}
-            />
-
-            {/* Modal */}
-            <div className="inline-block align-bottom rounded-lg text-left overflow-hidden shadow-xl sm:my-8 sm:align-middle sm:max-w-3xl sm:w-full relative"
-              style={{ backgroundColor: 'var(--color-card)' }}
-            >
-              {/* Header */}
-              <div className="px-6 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--color-border)' }}>
-                <div>
-                  <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text)' }}>
-                    {selectedContract.contract_number}
-                  </h3>
-                  <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    {selectedContract.client_name} - {selectedContract.project_name}
-                  </p>
-                </div>
-                <button
-                  onClick={closeContractDetail}
-                  className="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-                >
-                  <XMarkIcon className="h-6 w-6" style={{ color: 'var(--color-text-secondary)' }} />
-                </button>
-              </div>
-
-              {/* Contract Info */}
-              <div className="px-6 py-4 border-b" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>Unidad</p>
-                    <p className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{selectedContract.unit_number}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>Tipo</p>
-                    <p className="text-sm">{getTypeBadge(selectedContract.contract_type)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>Monto</p>
-                    <p className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-                      {selectedContract.currency} ${selectedContract.total_amount.toLocaleString()}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>Estado</p>
-                    <p className="text-sm">{getStatusBadge(selectedContract.status)}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Documents Section */}
-              <div className="px-6 py-4">
-                <h4 className="text-sm font-semibold mb-4" style={{ color: 'var(--color-text)' }}>
-                  Documentos Adjuntos
-                </h4>
-                {loadingDocs ? (
-                  <div className="flex justify-center py-8">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: 'var(--color-primary)' }}></div>
-                  </div>
-                ) : (
-                  <DocumentUpload
-                    entityType="contract"
-                    entityId={selectedContract.id}
-                    documents={documents}
-                    onDocumentsChange={() => loadDocuments(selectedContract.id)}
-                  />
-                )}
-              </div>
-
-              {/* Footer */}
-              <div className="px-6 py-4 border-t flex justify-end" style={{ borderColor: 'var(--color-border)' }}>
-                <button
-                  onClick={closeContractDetail}
-                  className="px-4 py-2 rounded-md text-sm font-medium transition-colors"
-                  style={{
-                    backgroundColor: 'var(--color-sidebar-hover)',
-                    color: 'var(--color-text)',
-                  }}
-                >
-                  Cerrar
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <DocumentUpload
+          entityType="contract"
+          entityId={selectedContract.id}
+          documents={documents}
+          onDocumentsChange={() => loadDocuments(selectedContract.id)}
+        />
       )}
     </div>
+  ) : null;
+
+  const sheetFooterContent = (
+    <div className="flex justify-end">
+      <button
+        onClick={closeContractDetail}
+        className="px-5 py-2.5 rounded-xl text-sm font-medium border transition-all duration-200 hover:scale-105 active:scale-95"
+        style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
+      >
+        Cerrar
+      </button>
+    </div>
+  );
+
+  // ── Render ──
+
+  return (
+      <ABMPage
+        title="Contratos"
+        topContent={statsRow}
+        icon={<DocumentTextIcon className="h-5 w-5" />}
+        buttonLabel="Nueva Reserva"
+        onAdd={() => {/* TODO: open create form */}}
+        searchPlaceholder="Buscar por numero, cliente, proyecto o unidad..."
+        searchValue={search}
+        onSearchChange={setSearch}
+        loading={loading}
+        isEmpty={filteredContracts.length === 0}
+        emptyMessage="No hay contratos que coincidan con los filtros"
+        defaultViewMode="table"
+        secondaryFilters={filterPills}
+        sheetOpen={!!selectedContract}
+        sheetTitle={selectedContract?.contract_number || ''}
+        sheetDescription={
+          selectedContract
+            ? `${selectedContract.client_name || ''} - ${selectedContract.project_name || ''}`
+            : undefined
+        }
+        sheetContent={sheetDetailContent}
+        sheetFooter={sheetFooterContent}
+        onSheetClose={closeContractDetail}
+        tableView={
+          <ABMTable
+            data={filteredContracts}
+            columns={columns}
+            keyExtractor={(c) => c.id}
+            onRowClick={openContractDetail}
+            defaultSortKey="contract_number"
+            defaultSortDirection="desc"
+            actions={(c) => (
+              <>
+                <ABMTableAction
+                  icon={<EyeIcon className="h-4 w-4" />}
+                  onClick={() => openContractDetail(c)}
+                  title="Ver detalles y documentos"
+                />
+                <ABMTableAction
+                  icon={<DocumentArrowDownIcon className="h-4 w-4" />}
+                  onClick={() => {/* TODO: download contract */}}
+                  title="Descargar contrato"
+                />
+              </>
+            )}
+          />
+        }
+      >
+        {filteredContracts.map((contract, i) => (
+          <ABMCard key={contract.id} index={i} onClick={() => openContractDetail(contract)}>
+            <div className="flex items-start justify-between mb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
+                  style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                >
+                  <DocumentTextIcon className="h-5 w-5" style={{ color: 'var(--color-primary)' }} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-sm truncate" style={{ color: 'var(--color-text)' }}>
+                    {contract.contract_number}
+                  </h3>
+                  <p className="text-xs truncate" style={{ color: 'var(--color-text-secondary)' }}>
+                    {contract.client_name || '-'}
+                  </p>
+                </div>
+              </div>
+              {getStatusBadge(contract.status)}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <BuildingOfficeIcon className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+                <span className="text-sm truncate" style={{ color: 'var(--color-text)' }}>
+                  {contract.unit_code || '-'} - {contract.project_name || '-'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <CurrencyDollarIcon className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+                <span className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
+                  {contract.currency} ${Number(contract.total_price).toLocaleString()}
+                </span>
+              </div>
+
+              {contract.reservation_date && (
+                <div className="flex items-center gap-2">
+                  <CalendarDaysIcon className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+                  <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                    Reserva: {new Date(contract.reservation_date).toLocaleDateString('es-AR')}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-3 pt-2 border-t flex items-center justify-between" style={{ borderColor: 'var(--color-border)' }}>
+              {getTypeBadge(contract.contract_type)}
+              {contract.estimated_delivery_date && (
+                <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  Entrega: {new Date(contract.estimated_delivery_date).toLocaleDateString('es-AR')}
+                </span>
+              )}
+            </div>
+          </ABMCard>
+        ))}
+      </ABMPage>
   );
 }

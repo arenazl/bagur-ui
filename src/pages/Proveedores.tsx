@@ -1,10 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
-  PlusIcon,
-  MagnifyingGlassIcon,
   PencilSquareIcon,
   TrashIcon,
-  XMarkIcon,
   TruckIcon,
   UserIcon,
   BuildingOfficeIcon,
@@ -13,6 +10,20 @@ import {
 } from '@heroicons/react/24/outline';
 import { providersAPI } from '../services/api';
 import { toast } from 'sonner';
+import {
+  ABMPage,
+  ABMTable,
+  ABMTableColumn,
+  ABMTableAction,
+  ABMCard,
+  ABMCardActions,
+  ABMSheetFooter,
+  ABMInput,
+  ABMSelect,
+  ABMTextarea,
+  ABMDivider,
+  ABMBadge,
+} from '../components/ui/ABMPage';
 
 interface Provider {
   id: number;
@@ -61,29 +72,32 @@ const PROVIDER_TYPE_COLORS: Record<string, string> = {
   otro: 'bg-gray-100 text-gray-800',
 };
 
+const INITIAL_FORM = {
+  name: '',
+  provider_type: 'arquitecto',
+  email: '',
+  phone: '',
+  mobile: '',
+  address: '',
+  city: '',
+  province: 'Buenos Aires',
+  license_number: '',
+  cuit: '',
+  company_name: '',
+  notes: '',
+  is_active: true,
+};
+
 export default function Proveedores() {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providerTypes, setProviderTypes] = useState<ProviderType[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState<string>('');
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filterType, setFilterType] = useState('');
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
-  const [formData, setFormData] = useState({
-    name: '',
-    provider_type: 'arquitecto',
-    email: '',
-    phone: '',
-    mobile: '',
-    address: '',
-    city: '',
-    province: 'Buenos Aires',
-    license_number: '',
-    cuit: '',
-    company_name: '',
-    notes: '',
-    is_active: true,
-  });
+  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState(INITIAL_FORM);
 
   useEffect(() => {
     fetchProviders();
@@ -93,12 +107,12 @@ export default function Proveedores() {
   const fetchProviders = async () => {
     try {
       setLoading(true);
-      const params: any = {};
+      const params: Record<string, string> = {};
       if (filterType) params.provider_type = filterType;
-      if (searchTerm) params.search = searchTerm;
+      if (search) params.search = search;
       const response = await providersAPI.list(params);
       setProviders(response.data);
-    } catch (error) {
+    } catch {
       toast.error('Error al cargar proveedores');
     } finally {
       setLoading(false);
@@ -114,62 +128,43 @@ export default function Proveedores() {
     }
   };
 
-  const handleSearch = () => {
+  // Re-fetch when search changes (debounce-like via useEffect)
+  useEffect(() => {
     fetchProviders();
-  };
+  }, [search, filterType]);
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleSearch();
-    }
-  };
-
-  const openModal = (provider?: Provider) => {
-    if (provider) {
-      setEditingProvider(provider);
-      setFormData({
-        name: provider.name,
-        provider_type: provider.provider_type,
-        email: provider.email || '',
-        phone: provider.phone || '',
-        mobile: provider.mobile || '',
-        address: provider.address || '',
-        city: provider.city || '',
-        province: provider.province || 'Buenos Aires',
-        license_number: provider.license_number || '',
-        cuit: provider.cuit || '',
-        company_name: provider.company_name || '',
-        notes: provider.notes || '',
-        is_active: provider.is_active,
-      });
-    } else {
-      setEditingProvider(null);
-      setFormData({
-        name: '',
-        provider_type: 'arquitecto',
-        email: '',
-        phone: '',
-        mobile: '',
-        address: '',
-        city: '',
-        province: 'Buenos Aires',
-        license_number: '',
-        cuit: '',
-        company_name: '',
-        notes: '',
-        is_active: true,
-      });
-    }
-    setIsModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsModalOpen(false);
+  const resetForm = () => {
+    setFormData(INITIAL_FORM);
     setEditingProvider(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const openNew = () => {
+    resetForm();
+    setSheetOpen(true);
+  };
+
+  const handleEdit = (provider: Provider) => {
+    setEditingProvider(provider);
+    setFormData({
+      name: provider.name,
+      provider_type: provider.provider_type,
+      email: provider.email || '',
+      phone: provider.phone || '',
+      mobile: provider.mobile || '',
+      address: provider.address || '',
+      city: provider.city || '',
+      province: provider.province || 'Buenos Aires',
+      license_number: provider.license_number || '',
+      cuit: provider.cuit || '',
+      company_name: provider.company_name || '',
+      notes: provider.notes || '',
+      is_active: provider.is_active,
+    });
+    setSheetOpen(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
     try {
       if (editingProvider) {
         await providersAPI.update(editingProvider.id, formData);
@@ -178,15 +173,17 @@ export default function Proveedores() {
         await providersAPI.create(formData);
         toast.success('Proveedor creado');
       }
-      closeModal();
+      setSheetOpen(false);
+      resetForm();
       fetchProviders();
     } catch (error: any) {
       toast.error(error.response?.data?.detail || 'Error al guardar proveedor');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('¿Estás seguro de eliminar este proveedor?')) return;
     try {
       await providersAPI.delete(id);
       toast.success('Proveedor eliminado');
@@ -196,473 +193,348 @@ export default function Proveedores() {
     }
   };
 
-  const filteredProviders = providers.filter(
-    (p) =>
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.company_name?.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredProviders = providers.filter((p) => {
+    if (!search) return true;
+    const q = search.toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.email?.toLowerCase().includes(q) ||
+      p.company_name?.toLowerCase().includes(q)
+    );
+  });
+
+  // ── Table columns ──
+
+  const columns: ABMTableColumn<Provider>[] = [
+    {
+      key: 'name',
+      header: 'Nombre',
+      sortable: true,
+      render: (p) => (
+        <div className="flex items-center gap-3">
+          <div
+            className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
+            style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+          >
+            <UserIcon className="h-4 w-4" style={{ color: 'var(--color-primary)' }} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-medium truncate">{p.name}</div>
+            {p.company_name && (
+              <div className="text-xs truncate" style={{ color: 'var(--color-text-secondary)' }}>
+                {p.company_name}
+              </div>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'provider_type',
+      header: 'Tipo',
+      sortable: true,
+      render: (p) => (
+        <span
+          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+            PROVIDER_TYPE_COLORS[p.provider_type] || PROVIDER_TYPE_COLORS.otro
+          }`}
+        >
+          {PROVIDER_TYPE_LABELS[p.provider_type] || p.provider_type}
+        </span>
+      ),
+    },
+    {
+      key: 'contact',
+      header: 'Contacto',
+      sortable: false,
+      render: (p) => (
+        <div className="space-y-0.5">
+          {p.email && (
+            <div className="text-sm flex items-center gap-1">
+              <EnvelopeIcon className="h-3.5 w-3.5 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+              <span className="truncate">{p.email}</span>
+            </div>
+          )}
+          {(p.phone || p.mobile) && (
+            <div className="text-xs flex items-center gap-1" style={{ color: 'var(--color-text-secondary)' }}>
+              <PhoneIcon className="h-3.5 w-3.5 flex-shrink-0" />
+              {p.phone || p.mobile}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'license_number',
+      header: 'Matricula',
+      sortable: true,
+      render: (p) =>
+        p.license_number ? (
+          <span className="text-sm">{p.license_number}</span>
+        ) : (
+          <span style={{ color: 'var(--color-text-secondary)', opacity: 0.6 }}>-</span>
+        ),
+    },
+    {
+      key: 'is_active',
+      header: 'Estado',
+      sortable: true,
+      sortValue: (p) => (p.is_active ? 1 : 0),
+      render: (p) => <ABMBadge active={p.is_active} />,
+    },
+  ];
+
+  // ── Filter dropdown for type ──
+
+  const typeFilterOptions = [
+    { value: '', label: 'Todos los tipos' },
+    ...providerTypes.map((t) => ({ value: t.value, label: t.label })),
+  ];
+
+  const typeFilter = (
+    <ABMSelect
+      value={filterType}
+      onChange={(e) => setFilterType(e.target.value)}
+      options={typeFilterOptions}
+    />
   );
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-            Proveedores
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            Gestiona arquitectos, contratistas, estudios y demás proveedores
-          </p>
-        </div>
-        <button
-          onClick={() => openModal()}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold transition-all hover:shadow-lg hover:scale-105"
-          style={{
-            background: 'linear-gradient(135deg, var(--color-primary) 0%, #8B5CF6 100%)',
-            boxShadow: '0 4px 14px rgba(139, 92, 246, 0.25)'
-          }}
-        >
-          <PlusIcon className="h-5 w-5" />
-          Nuevo
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div
-        className="p-4 rounded-xl border"
-        style={{ backgroundColor: 'var(--color-card)', borderColor: 'var(--color-border)' }}
-      >
-        <div className="flex flex-col md:flex-row gap-4">
-          <div className="flex-1 relative">
-            <MagnifyingGlassIcon
-              className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5"
-              style={{ color: 'var(--color-text-secondary)' }}
+    <ABMPage
+      title="Proveedores"
+      icon={<TruckIcon className="h-5 w-5" />}
+      buttonLabel="Nuevo"
+      onAdd={openNew}
+      searchPlaceholder="Buscar por nombre, email o empresa..."
+      searchValue={search}
+      onSearchChange={setSearch}
+      loading={loading}
+      isEmpty={filteredProviders.length === 0}
+      emptyMessage="No hay proveedores registrados"
+      defaultViewMode="cards"
+      filters={typeFilter}
+      /* ── Sheet (SideModal) ── */
+      sheetOpen={sheetOpen}
+      sheetTitle={editingProvider ? 'Editar Proveedor' : 'Nuevo Proveedor'}
+      sheetContent={
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <ABMInput
+              label="Nombre"
+              required
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              placeholder="Nombre completo"
             />
-            <input
-              type="text"
-              placeholder="Buscar por nombre, email o empresa..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              onKeyPress={handleKeyPress}
-              className="w-full pl-10 pr-4 py-2 rounded-lg border"
-              style={{
-                backgroundColor: 'var(--color-background)',
-                borderColor: 'var(--color-border)',
-                color: 'var(--color-text)',
-              }}
+            <ABMSelect
+              label="Tipo"
+              value={formData.provider_type}
+              onChange={(e) => setFormData({ ...formData, provider_type: e.target.value })}
+              options={providerTypes.map((t) => ({ value: t.value, label: t.label }))}
             />
           </div>
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="px-4 py-2 rounded-lg border"
-            style={{
-              backgroundColor: 'var(--color-background)',
-              borderColor: 'var(--color-border)',
-              color: 'var(--color-text)',
-            }}
-          >
-            <option value="">Todos los tipos</option>
-            {providerTypes.map((type) => (
-              <option key={type.value} value={type.value}>
-                {type.label}
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={handleSearch}
-            className="px-4 py-2 rounded-lg font-medium text-white"
-            style={{ backgroundColor: 'var(--color-primary)' }}
-          >
-            Buscar
-          </button>
-        </div>
-      </div>
 
-      {/* Providers Grid */}
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <div
-            className="animate-spin rounded-full h-8 w-8 border-2 border-t-transparent"
-            style={{ borderColor: 'var(--color-primary)' }}
+          <ABMInput
+            label="Empresa / Estudio"
+            value={formData.company_name}
+            onChange={(e) => setFormData({ ...formData, company_name: e.target.value })}
+            placeholder="Razon social o nombre del estudio"
           />
-        </div>
-      ) : filteredProviders.length === 0 ? (
-        <div
-          className="text-center py-12 rounded-xl border"
-          style={{ backgroundColor: 'var(--color-card)', borderColor: 'var(--color-border)' }}
-        >
-          <TruckIcon className="mx-auto h-12 w-12" style={{ color: 'var(--color-text-secondary)' }} />
-          <h3 className="mt-4 text-lg font-medium" style={{ color: 'var(--color-text)' }}>
-            No hay proveedores
-          </h3>
-          <p className="mt-2" style={{ color: 'var(--color-text-secondary)' }}>
-            Comienza agregando tu primer proveedor
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredProviders.map((provider) => (
-            <div
-              key={provider.id}
-              className="p-4 rounded-xl border transition-all hover:shadow-md"
-              style={{ backgroundColor: 'var(--color-card)', borderColor: 'var(--color-border)' }}
+
+          <ABMDivider title="Contacto" />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <ABMInput
+              label="Email"
+              type="email"
+              value={formData.email}
+              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              placeholder="email@ejemplo.com"
+            />
+            <ABMInput
+              label="Telefono"
+              value={formData.phone}
+              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+              placeholder="Ej: 011-4444-5555"
+            />
+            <ABMInput
+              label="Celular"
+              value={formData.mobile}
+              onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
+              placeholder="Ej: 11-2222-3333"
+            />
+            <ABMInput
+              label="CUIT"
+              value={formData.cuit}
+              onChange={(e) => setFormData({ ...formData, cuit: e.target.value })}
+              placeholder="Ej: 20-12345678-9"
+            />
+          </div>
+
+          <ABMDivider title="Ubicacion" />
+
+          <ABMInput
+            label="Direccion"
+            value={formData.address}
+            onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+            placeholder="Calle y numero"
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <ABMInput
+              label="Ciudad"
+              value={formData.city}
+              onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+            />
+            <ABMInput
+              label="Provincia"
+              value={formData.province}
+              onChange={(e) => setFormData({ ...formData, province: e.target.value })}
+            />
+          </div>
+
+          <ABMDivider title="Profesional" />
+
+          <ABMInput
+            label="Matricula"
+            value={formData.license_number}
+            onChange={(e) => setFormData({ ...formData, license_number: e.target.value })}
+            placeholder="Numero de matricula profesional"
+          />
+
+          <ABMTextarea
+            label="Notas"
+            value={formData.notes}
+            onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+            rows={3}
+            placeholder="Observaciones adicionales..."
+          />
+
+          <div className="flex items-center gap-2 pt-2">
+            <input
+              type="checkbox"
+              id="provider-active"
+              checked={formData.is_active}
+              onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
+              className="rounded"
+            />
+            <label
+              htmlFor="provider-active"
+              className="text-sm font-medium"
+              style={{ color: 'var(--color-text)' }}
             >
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center"
-                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
-                  >
-                    <UserIcon className="h-5 w-5" style={{ color: 'var(--color-primary)' }} />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold" style={{ color: 'var(--color-text)' }}>
-                      {provider.name}
-                    </h3>
-                    <span
-                      className={`text-xs px-2 py-0.5 rounded-full ${
-                        PROVIDER_TYPE_COLORS[provider.provider_type] || PROVIDER_TYPE_COLORS.otro
-                      }`}
-                    >
-                      {PROVIDER_TYPE_LABELS[provider.provider_type] || provider.provider_type}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => openModal(provider)}
-                    className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
-                    title="Editar"
-                  >
-                    <PencilSquareIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(provider.id)}
-                    className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"
-                    title="Eliminar"
-                  >
-                    <TrashIcon className="h-4 w-4 text-red-500" />
-                  </button>
-                </div>
-              </div>
-
-              {provider.company_name && (
-                <div className="flex items-center gap-2 mb-2">
-                  <BuildingOfficeIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                  <span className="text-sm" style={{ color: 'var(--color-text)' }}>
-                    {provider.company_name}
-                  </span>
-                </div>
-              )}
-
-              {provider.email && (
-                <div className="flex items-center gap-2 mb-2">
-                  <EnvelopeIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                  <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    {provider.email}
-                  </span>
-                </div>
-              )}
-
-              {(provider.phone || provider.mobile) && (
-                <div className="flex items-center gap-2">
-                  <PhoneIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                  <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    {provider.phone || provider.mobile}
-                  </span>
-                </div>
-              )}
-
-              {provider.license_number && (
-                <div className="mt-2 pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
-                  <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    Matrícula: {provider.license_number}
-                  </span>
-                </div>
-              )}
-
-              {!provider.is_active && (
-                <div className="mt-2">
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-800">
-                    Inactivo
-                  </span>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
-            <div className="fixed inset-0 bg-black/50" onClick={closeModal} />
-            <div
-              className="relative w-full max-w-2xl rounded-2xl shadow-xl p-6"
-              style={{ backgroundColor: 'var(--color-card)' }}
-            >
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>
-                  {editingProvider ? 'Editar Proveedor' : 'Nuevo Proveedor'}
-                </h2>
-                <button onClick={closeModal} className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800">
-                  <XMarkIcon className="h-5 w-5" style={{ color: 'var(--color-text-secondary)' }} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="col-span-2 sm:col-span-1">
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Nombre *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div className="col-span-2 sm:col-span-1">
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Tipo *
-                    </label>
-                    <select
-                      required
-                      value={formData.provider_type}
-                      onChange={(e) => setFormData({ ...formData, provider_type: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    >
-                      {providerTypes.map((type) => (
-                        <option key={type.value} value={type.value}>
-                          {type.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Empresa/Estudio
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.company_name}
-                      onChange={(e) => setFormData({ ...formData, company_name: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Email
-                    </label>
-                    <input
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Teléfono
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Celular
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.mobile}
-                      onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Matrícula
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.license_number}
-                      onChange={(e) => setFormData({ ...formData, license_number: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      CUIT
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.cuit}
-                      onChange={(e) => setFormData({ ...formData, cuit: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div className="col-span-2">
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Dirección
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.address}
-                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Ciudad
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.city}
-                      onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Provincia
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.province}
-                      onChange={(e) => setFormData({ ...formData, province: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div className="col-span-2">
-                    <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                      Notas
-                    </label>
-                    <textarea
-                      value={formData.notes}
-                      onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                      rows={3}
-                      className="w-full px-3 py-2 rounded-lg border resize-none"
-                      style={{
-                        backgroundColor: 'var(--color-background)',
-                        borderColor: 'var(--color-border)',
-                        color: 'var(--color-text)',
-                      }}
-                    />
-                  </div>
-
-                  <div className="col-span-2">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={formData.is_active}
-                        onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
-                        className="rounded"
-                      />
-                      <span className="text-sm" style={{ color: 'var(--color-text)' }}>
-                        Activo
-                      </span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-3 pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="px-4 py-2 rounded-lg font-medium"
-                    style={{ color: 'var(--color-text-secondary)' }}
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg font-medium text-white"
-                    style={{ backgroundColor: 'var(--color-primary)' }}
-                  >
-                    {editingProvider ? 'Guardar Cambios' : 'Crear Proveedor'}
-                  </button>
-                </div>
-              </form>
-            </div>
+              Activo
+            </label>
           </div>
         </div>
-      )}
-    </div>
+      }
+      sheetFooter={
+        <ABMSheetFooter
+          onCancel={() => { setSheetOpen(false); resetForm(); }}
+          onSave={handleSave}
+          saving={saving}
+          saveLabel={editingProvider ? 'Guardar Cambios' : 'Crear Proveedor'}
+        />
+      }
+      onSheetClose={() => { setSheetOpen(false); resetForm(); }}
+      /* ── Table view ── */
+      tableView={
+        <ABMTable
+          data={filteredProviders}
+          columns={columns}
+          keyExtractor={(p) => p.id}
+          defaultSortKey="name"
+          defaultSortDirection="asc"
+          actions={(p) => (
+            <>
+              <ABMTableAction
+                icon={<PencilSquareIcon className="h-4 w-4" />}
+                onClick={() => handleEdit(p)}
+                title="Editar"
+              />
+              <ABMTableAction
+                icon={<TrashIcon className="h-4 w-4" />}
+                onClick={() => handleDelete(p.id)}
+                title="Eliminar"
+                variant="danger"
+              />
+            </>
+          )}
+        />
+      }
+    >
+      {/* ── Card view (children = cards grid) ── */}
+      {filteredProviders.map((provider, i) => (
+        <ABMCard key={provider.id} index={i}>
+          <div className="flex items-start justify-between mb-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
+                style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+              >
+                <UserIcon className="h-5 w-5" style={{ color: 'var(--color-primary)' }} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-sm truncate" style={{ color: 'var(--color-text)' }}>
+                  {provider.name}
+                </h3>
+                <span
+                  className={`text-xs px-2 py-0.5 rounded-full ${
+                    PROVIDER_TYPE_COLORS[provider.provider_type] || PROVIDER_TYPE_COLORS.otro
+                  }`}
+                >
+                  {PROVIDER_TYPE_LABELS[provider.provider_type] || provider.provider_type}
+                </span>
+              </div>
+            </div>
+            <ABMCardActions
+              onEdit={() => handleEdit(provider)}
+              onDelete={() => handleDelete(provider.id)}
+            />
+          </div>
+
+          {provider.company_name && (
+            <div className="flex items-center gap-2 mb-2">
+              <BuildingOfficeIcon className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+              <span className="text-sm truncate" style={{ color: 'var(--color-text)' }}>
+                {provider.company_name}
+              </span>
+            </div>
+          )}
+
+          {provider.email && (
+            <div className="flex items-center gap-2 mb-2">
+              <EnvelopeIcon className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+              <span className="text-sm truncate" style={{ color: 'var(--color-text-secondary)' }}>
+                {provider.email}
+              </span>
+            </div>
+          )}
+
+          {(provider.phone || provider.mobile) && (
+            <div className="flex items-center gap-2">
+              <PhoneIcon className="h-4 w-4 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+              <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                {provider.phone || provider.mobile}
+              </span>
+            </div>
+          )}
+
+          {provider.license_number && (
+            <div className="mt-2 pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
+              <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                Matricula: {provider.license_number}
+              </span>
+            </div>
+          )}
+
+          {!provider.is_active && (
+            <div className="mt-2">
+              <ABMBadge active={false} />
+            </div>
+          )}
+        </ABMCard>
+      ))}
+    </ABMPage>
   );
 }

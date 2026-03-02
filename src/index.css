@@ -8,6 +8,7 @@
   /* Default theme variables (light) */
   --color-primary: #3b82f6;
   --color-primary-hover: #2563eb;
+  --color-primary-foreground: #ffffff;
   --color-background: #f9fafb;
   --color-sidebar: #ffffff;
   --color-sidebar-text: #374151;
@@ -16,49 +17,12 @@
   --color-text: #111827;
   --color-text-secondary: #6b7280;
   --color-border: #e5e7eb;
+  --color-danger: #ef4444;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
 }
 
-/* Theme: Dark */
-[data-theme="dark"] {
-  --color-primary: #3b82f6;
-  --color-primary-hover: #60a5fa;
-  --color-background: #111827;
-  --color-sidebar: #1f2937;
-  --color-sidebar-text: #e5e7eb;
-  --color-sidebar-hover: #374151;
-  --color-card: #1f2937;
-  --color-text: #f9fafb;
-  --color-text-secondary: #9ca3af;
-  --color-border: #374151;
-}
-
-/* Theme: Blue */
-[data-theme="blue"] {
-  --color-primary: #1e40af;
-  --color-primary-hover: #1e3a8a;
-  --color-background: #eff6ff;
-  --color-sidebar: #1e3a8a;
-  --color-sidebar-text: #dbeafe;
-  --color-sidebar-hover: #1e40af;
-  --color-card: #ffffff;
-  --color-text: #1e3a8a;
-  --color-text-secondary: #3b82f6;
-  --color-border: #bfdbfe;
-}
-
-/* Theme: Green */
-[data-theme="green"] {
-  --color-primary: #059669;
-  --color-primary-hover: #047857;
-  --color-background: #ecfdf5;
-  --color-sidebar: #065f46;
-  --color-sidebar-text: #d1fae5;
-  --color-sidebar-hover: #047857;
-  --color-card: #ffffff;
-  --color-text: #064e3b;
-  --color-text-secondary: #10b981;
-  --color-border: #a7f3d0;
-}
+/* Theme CSS variables are set dynamically via ThemeContext.tsx useEffect */
 
 /* Apply theme colors */
 body {
@@ -90,6 +54,73 @@ body {
   .border-theme {
     border-color: var(--color-border);
   }
+}
+
+/* ═══════════════════════════════════════════════
+   STYLE: Glassmorphism (Analytics + Fintech)
+   Kit: backdrop-filter blur, translucent overlays,
+   subtle glass borders, layered depth
+   ═══════════════════════════════════════════════ */
+
+/* Glass cards — light theme */
+[data-style="glassmorphism"][data-theme="light"] .shadow {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(30, 64, 175, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+
+/* Glass cards — dark theme */
+[data-style="glassmorphism"][data-theme="dark"] .shadow {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* ═══════════════════════════════════════════════
+   STYLE: Neumorphism (Ocean/Wellness)
+   Kit: soft box-shadows, rounded 12-16px,
+   embossed/debossed, monochromatic, no hard lines
+   ═══════════════════════════════════════════════ */
+
+[data-style="neumorphism"] .shadow {
+  box-shadow:
+    -6px -6px 16px rgba(255, 255, 255, 0.8),
+     6px  6px 16px rgba(0, 0, 0, 0.06);
+  border-color: transparent !important;
+}
+
+[data-style="neumorphism"] .shadow:hover {
+  box-shadow:
+    -4px -4px 12px rgba(255, 255, 255, 0.7),
+     4px  4px 12px rgba(0, 0, 0, 0.08);
+}
+
+[data-style="neumorphism"] button.shadow,
+[data-style="neumorphism"] [role="button"].shadow {
+  transition: box-shadow 150ms ease, transform 150ms ease;
+}
+
+[data-style="neumorphism"] button.shadow:active,
+[data-style="neumorphism"] [role="button"].shadow:active {
+  box-shadow:
+    inset -3px -3px 8px rgba(255, 255, 255, 0.6),
+    inset  3px  3px 8px rgba(0, 0, 0, 0.06);
+  transform: scale(0.98);
+}
+
+/* ═══════════════════════════════════════════════
+   STYLE: Dark Mode OLED (Fitness)
+   Kit: deep black, vibrant neon accents,
+   minimal glow, high contrast, power efficient
+   ═══════════════════════════════════════════════ */
+
+[data-style="dark-mode"] .shadow {
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+/* Subtle glow on primary-colored elements */
+[data-style="dark-mode"] [style*="--color-primary"] {
+  text-shadow: 0 0 12px rgba(249, 115, 22, 0.2);
 }
 
 /* Custom scrollbar */

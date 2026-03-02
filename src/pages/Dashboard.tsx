@@ -33,10 +33,9 @@ import {
   Line,
 } from 'recharts';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { analyticsAPI } from '../services/api';
 import type { DashboardData, AccionPendiente } from '../types';
-
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
 
 const statusLabels: Record<string, string> = {
   pre_proyecto: 'Pre-Proyecto',
@@ -65,6 +64,8 @@ const formatCurrency = (value: number): string => {
 
 export default function Dashboard() {
   const { user, hasRole } = useAuth();
+  const { config } = useTheme();
+  const COLORS = [config.primary, config.success, config.warning, config.danger, '#8b5cf6', '#06b6d4'];
   const navigate = useNavigate();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -150,8 +151,8 @@ export default function Dashboard() {
           >
             <button
               onClick={() => navigate('/projects?new=true')}
-              className="group relative inline-flex items-center gap-2 px-6 py-3 rounded-xl text-white font-semibold shadow-lg overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-105"
-              style={{ backgroundColor: 'var(--color-primary)' }}
+              className="group relative inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold shadow-lg overflow-hidden transition-all duration-300 hover:shadow-xl hover:scale-105"
+              style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
             >
               <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
               <PlusIcon className="h-5 w-5 transition-transform group-hover:rotate-90 duration-300" />
@@ -190,8 +191,9 @@ export default function Dashboard() {
           icon={BuildingOffice2Icon}
           label="Proyectos Activos"
           value={data.projects.total}
-          gradient="from-blue-500 to-blue-600"
+          accent={config.primary}
           subtitle={`${data.projects.avg_progress.toFixed(0)}% avance promedio`}
+          progress={data.projects.avg_progress}
         />
 
         {hasRole(['admin', 'comercial']) && data.payments && (
@@ -200,20 +202,22 @@ export default function Dashboard() {
               icon={CurrencyDollarIcon}
               label="Cobrado este Mes"
               value={formatCurrency(data.payments.cobrado_este_mes)}
-              gradient="from-green-500 to-green-600"
+              accent={config.success}
+              sparkData={data.monthly_trends?.map(t => t.ventas)}
             />
             <StatsCard
               icon={ClockIcon}
               label="Pendiente de Cobro"
               value={formatCurrency(data.payments.pendiente)}
-              gradient="from-amber-500 to-amber-600"
+              accent={config.warning}
             />
             <StatsCard
               icon={ExclamationTriangleIcon}
               label="Cuotas Vencidas"
               value={data.payments.vencido_count}
-              gradient="from-red-500 to-red-600"
+              accent={config.danger}
               subtitle={formatCurrency(data.payments.vencido)}
+              badge={{ value: data.payments.vencido_count, color: config.danger }}
             />
           </>
         )}
@@ -224,16 +228,18 @@ export default function Dashboard() {
               icon={UsersIcon}
               label="Contactos Activos"
               value={data.contactos.total}
-              gradient="from-purple-500 to-purple-600"
+              accent="#8b5cf6"
               subtitle={`${data.contactos.tasa_conversion}% conversion`}
+              progress={data.contactos.tasa_conversion}
             />
             {data.units && (
               <StatsCard
                 icon={HomeModernIcon}
                 label="Unidades Disponibles"
                 value={data.units.disponibles}
-                gradient="from-cyan-500 to-cyan-600"
-                subtitle={`de ${data.units.total} totales (${data.units.ocupacion_pct}% ocupacion)`}
+                accent="#06b6d4"
+                subtitle={`de ${data.units.total} totales`}
+                progress={data.units.ocupacion_pct}
               />
             )}
             {data.contracts && (
@@ -241,14 +247,14 @@ export default function Dashboard() {
                 icon={DocumentTextIcon}
                 label="Contratos Activos"
                 value={data.contracts.total}
-                gradient="from-indigo-500 to-indigo-600"
+                accent={config.primary}
               />
             )}
             <StatsCard
               icon={ArrowTrendingUpIcon}
               label="En Negociacion"
               value={data.contactos.by_status['negociando'] || 0}
-              gradient="from-rose-500 to-rose-600"
+              accent={config.warning}
             />
           </>
         )}
@@ -282,7 +288,7 @@ export default function Dashboard() {
                   <XAxis type="number" />
                   <YAxis dataKey="name" type="category" width={100} tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Bar dataKey="value" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="value" fill={config.primary} radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -297,7 +303,7 @@ export default function Dashboard() {
                     <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} />
                     <YAxis dataKey="proyecto" type="category" width={120} tick={{ fontSize: 11 }} />
                     <Tooltip formatter={(value: number) => [`${value}%`, 'Progreso']} />
-                    <Bar dataKey="progreso" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+                    <Bar dataKey="progreso" fill={config.primary} radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -315,20 +321,20 @@ export default function Dashboard() {
                 <AreaChart data={data.monthly_trends}>
                   <defs>
                     <linearGradient id="colorLeads" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                      <stop offset="5%" stopColor={config.primary} stopOpacity={0.3} />
+                      <stop offset="95%" stopColor={config.primary} stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="colorConv" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                      <stop offset="5%" stopColor={config.success} stopOpacity={0.3} />
+                      <stop offset="95%" stopColor={config.success} stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="month" />
                   <YAxis />
                   <Tooltip />
-                  <Area type="monotone" dataKey="contactos" stroke="#3b82f6" fillOpacity={1} fill="url(#colorLeads)" name="Contactos" />
-                  <Area type="monotone" dataKey="conversiones" stroke="#10b981" fillOpacity={1} fill="url(#colorConv)" name="Conversiones" />
+                  <Area type="monotone" dataKey="contactos" stroke={config.primary} fillOpacity={1} fill="url(#colorLeads)" name="Contactos" />
+                  <Area type="monotone" dataKey="conversiones" stroke={config.success} fillOpacity={1} fill="url(#colorConv)" name="Conversiones" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -342,7 +348,7 @@ export default function Dashboard() {
                   <XAxis dataKey="month" />
                   <YAxis tickFormatter={(value) => formatCurrency(value)} />
                   <Tooltip formatter={(value: number) => [formatCurrency(value), 'Cobranzas']} />
-                  <Line type="monotone" dataKey="ventas" stroke="#8b5cf6" strokeWidth={3} dot={{ fill: '#8b5cf6', strokeWidth: 2, r: 4 }} activeDot={{ r: 6 }} />
+                  <Line type="monotone" dataKey="ventas" stroke={COLORS[4]} strokeWidth={3} dot={{ fill: COLORS[4], strokeWidth: 2, r: 4 }} activeDot={{ r: 6 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -361,7 +367,7 @@ export default function Dashboard() {
                   <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} />
                   <YAxis dataKey="proyecto" type="category" width={120} tick={{ fontSize: 11 }} />
                   <Tooltip formatter={(value: number) => [`${value}%`, 'Progreso']} />
-                  <Bar dataKey="progreso" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="progreso" fill={config.primary} radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -408,25 +414,81 @@ export default function Dashboard() {
 
 // ── Sub-components ──
 
-function StatsCard({ icon: Icon, label, value, gradient, subtitle }: {
+function RadialProgress({ value, size = 44, stroke = 4, color }: { value: number; size?: number; stroke?: number; color: string }) {
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.min(100, Math.max(0, value));
+  const offset = circumference - (clamped / 100) * circumference;
+
+  return (
+    <svg width={size} height={size} className="flex-shrink-0">
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="currentColor" strokeWidth={stroke} className="opacity-10" />
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+        strokeDasharray={circumference} strokeDashoffset={offset}
+        className="transition-all duration-700 ease-out" style={{ transform: 'rotate(-90deg)', transformOrigin: '50% 50%' }} />
+      <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fill={color} className="text-[10px] font-bold">
+        {clamped.toFixed(0)}%
+      </text>
+    </svg>
+  );
+}
+
+function MiniSparkline({ data, color }: { data: number[]; color: string }) {
+  const sparkData = data.map((v, i) => ({ v, i }));
+  const gradientId = `spark-${color.replace('#', '')}`;
+  return (
+    <div className="flex-shrink-0" style={{ width: 80, height: 40 }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={sparkData} margin={{ top: 2, right: 2, bottom: 2, left: 2 }}>
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={color} stopOpacity={0.3} />
+              <stop offset="95%" stopColor={color} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <Area type="monotone" dataKey="v" stroke={color} strokeWidth={1.5} fill={`url(#${gradientId})`} dot={false} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function StatsCard({ icon: Icon, label, value, accent, subtitle, progress, sparkData, badge }: {
   icon: React.ElementType;
   label: string;
   value: string | number;
-  gradient: string;
+  accent: string;
   subtitle?: string;
+  progress?: number;
+  sparkData?: number[];
+  badge?: { value: number; color: string };
 }) {
   return (
-    <div className={`relative overflow-hidden rounded-xl bg-gradient-to-br ${gradient} px-4 py-5 shadow-lg sm:px-6`}>
-      <dt>
-        <div className="absolute rounded-lg bg-white/20 p-3">
-          <Icon className="h-6 w-6 text-white" aria-hidden="true" />
+    <div
+      className="relative overflow-hidden rounded-xl px-5 py-5 shadow-sm transition-all duration-200 hover:shadow-md"
+      style={{ backgroundColor: 'var(--color-card)', borderLeft: `3px solid ${accent}`, border: `1px solid var(--color-border)`, borderLeftWidth: '3px', borderLeftColor: accent }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-3 mb-2">
+            <div className="flex-shrink-0 rounded-lg p-2" style={{ backgroundColor: `${accent}15` }}>
+              <Icon className="h-5 w-5" style={{ color: accent }} aria-hidden="true" />
+            </div>
+            <p className="text-sm font-medium whitespace-nowrap" style={{ color: 'var(--color-text-secondary)' }}>{label}</p>
+          </div>
+          <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>{value}</p>
+          {subtitle && <p className="mt-1 text-xs" style={{ color: 'var(--color-text-secondary)' }}>{subtitle}</p>}
         </div>
-        <p className="ml-16 truncate text-sm font-medium text-white/80">{label}</p>
-      </dt>
-      <dd className="ml-16">
-        <p className="text-3xl font-bold text-white">{value}</p>
-        {subtitle && <p className="mt-1 text-xs text-white/70">{subtitle}</p>}
-      </dd>
+        <div className="flex-shrink-0 mt-1">
+          {progress != null && <RadialProgress value={progress} color={accent} />}
+          {sparkData && sparkData.length > 1 && <MiniSparkline data={sparkData} color={accent} />}
+          {badge && badge.value > 0 && (
+            <div className="flex items-center justify-center w-10 h-10 rounded-full text-white text-sm font-bold" style={{ backgroundColor: badge.color }}>
+              {badge.value}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

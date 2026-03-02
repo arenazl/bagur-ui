@@ -14,6 +14,12 @@ import Construction from './pages/Construction';
 import Zonificacion from './pages/Zonificacion';
 import Proveedores from './pages/Proveedores';
 import CACIndices from './pages/CACIndices';
+import Finanzas from './pages/Finanzas';
+import Entregas from './pages/Entregas';
+import Postventa from './pages/Postventa';
+import Acopios from './pages/Acopios';
+import Cobranzas from './pages/Cobranzas';
+import SaludFinanciera from './pages/SaludFinanciera';
 import Settings from './pages/Settings';
 
 function App() {
@@ -145,6 +151,72 @@ function App() {
         />
 
         <Route
+          path="/finanzas"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <Layout>
+                <Finanzas />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/entregas"
+          element={
+            <ProtectedRoute roles={['admin', 'obra']}>
+              <Layout>
+                <Entregas />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/postventa"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <Layout>
+                <Postventa />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/acopios"
+          element={
+            <ProtectedRoute roles={['admin', 'obra']}>
+              <Layout>
+                <Acopios />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/cobranzas"
+          element={
+            <ProtectedRoute roles={['admin', 'comercial']}>
+              <Layout>
+                <Cobranzas />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/salud-financiera"
+          element={
+            <ProtectedRoute roles={['admin']}>
+              <Layout>
+                <SaludFinanciera />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
           path="/settings"
           element={
             <ProtectedRoute>
@@ -155,8 +227,8 @@ function App() {
           }
         />
 
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<Navigate to="/projects" replace />} />
+        <Route path="*" element={<Navigate to="/projects" replace />} />
       </Routes>
     </>
   );

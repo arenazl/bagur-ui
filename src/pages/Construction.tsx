@@ -1,124 +1,33 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import React from 'react';
 import {
   PlusIcon,
   WrenchScrewdriverIcon,
   ClipboardDocumentCheckIcon,
   CameraIcon,
   ChartBarIcon,
-  DocumentTextIcon
+  DocumentTextIcon,
+  EyeIcon,
+  PencilSquareIcon,
+  ExclamationTriangleIcon,
+  TruckIcon,
+  ClipboardDocumentListIcon,
+  ChatBubbleLeftIcon,
 } from '@heroicons/react/24/outline';
 import SideModal from '../components/SideModal';
+import { ABMTable, ABMTableColumn, ABMTableAction } from '../components/ui/ABMPage';
+import { certificatesAPI, workLogsAPI, projectsAPI } from '../services/api';
+import { Certificate, WorkLogEntry } from '../types';
+import { toast } from 'sonner';
 
-interface Certificate {
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+interface ProjectProgress {
   id: number;
-  number: string;
-  project_name: string;
-  period: string;
+  name: string;
   progress_percentage: number;
-  amount: number;
-  status: 'borrador' | 'enviado' | 'revision' | 'aprobado' | 'rechazado';
-  emission_date: string;
-  approval_date?: string;
+  status: string;
 }
-
-interface WorkLogEntry {
-  id: number;
-  project_name: string;
-  date: string;
-  time: string;
-  category: string;
-  author: string;
-  description: string;
-  has_attachments: boolean;
-}
-
-const mockCertificates: Certificate[] = [
-  {
-    id: 1,
-    number: '#15',
-    project_name: 'Torre Mirador',
-    period: 'Octubre 2024',
-    progress_percentage: 85,
-    amount: 25000000,
-    status: 'aprobado',
-    emission_date: '2024-10-31',
-    approval_date: '2024-11-05',
-  },
-  {
-    id: 2,
-    number: '#14',
-    project_name: 'Torre Mirador',
-    period: 'Septiembre 2024',
-    progress_percentage: 80,
-    amount: 23500000,
-    status: 'aprobado',
-    emission_date: '2024-09-30',
-    approval_date: '2024-10-04',
-  },
-  {
-    id: 3,
-    number: '#13',
-    project_name: 'Torre Mirador',
-    period: 'Agosto 2024',
-    progress_percentage: 75,
-    amount: 22000000,
-    status: 'revision',
-    emission_date: '2024-08-31',
-  },
-  {
-    id: 4,
-    number: '#5',
-    project_name: 'Edificio Sol',
-    period: 'Octubre 2024',
-    progress_percentage: 45,
-    amount: 18000000,
-    status: 'enviado',
-    emission_date: '2024-10-31',
-  },
-];
-
-const mockWorkLog: WorkLogEntry[] = [
-  {
-    id: 1,
-    project_name: 'Torre Mirador',
-    date: '2024-11-21',
-    time: '14:35',
-    category: 'Obra',
-    author: 'Ing. Martinez',
-    description: 'Inicio de losa nivel 8. Condiciones climaticas favorables. Hormigon H30 aprobado por laboratorio.',
-    has_attachments: true,
-  },
-  {
-    id: 2,
-    project_name: 'Torre Mirador',
-    date: '2024-11-20',
-    time: '09:15',
-    category: 'Incidente',
-    author: 'Arq. Gonzalez',
-    description: 'Rotura de caneria de agua en nivel 6. Se reparo de inmediato. Sin consecuencias.',
-    has_attachments: false,
-  },
-  {
-    id: 3,
-    project_name: 'Torre Mirador',
-    date: '2024-11-19',
-    time: '16:00',
-    category: 'Provision',
-    author: 'Administracion',
-    description: 'Llegada de aberturas piso 5 y 6. Almacenadas en obrador. Proveedor: VentanasPlus.',
-    has_attachments: true,
-  },
-  {
-    id: 4,
-    project_name: 'Edificio Sol',
-    date: '2024-11-21',
-    time: '10:30',
-    category: 'Inspeccion',
-    author: 'Ing. Rodriguez',
-    description: 'Inspeccion municipal aprobada. Se procede con cerramientos.',
-    has_attachments: true,
-  },
-];
 
 const CERTIFICATE_STATUS = [
   { value: 'borrador', label: 'Borrador' },
@@ -129,40 +38,154 @@ const CERTIFICATE_STATUS = [
 ];
 
 const WORK_CATEGORIES = [
-  { value: 'Obra', icon: '🏗️', color: 'blue' },
-  { value: 'Incidente', icon: '⚠️', color: 'red' },
-  { value: 'Provision', icon: '🚚', color: 'amber' },
-  { value: 'Mantenimiento', icon: '🔧', color: 'gray' },
-  { value: 'Inspeccion', icon: '📋', color: 'purple' },
-  { value: 'General', icon: '💬', color: 'green' },
+  { value: 'obra', label: 'Obra', icon: WrenchScrewdriverIcon },
+  { value: 'incidente', label: 'Incidente', icon: ExclamationTriangleIcon },
+  { value: 'provision', label: 'Provision', icon: TruckIcon },
+  { value: 'mantenimiento', label: 'Mantenimiento', icon: PencilSquareIcon },
+  { value: 'inspeccion', label: 'Inspeccion', icon: ClipboardDocumentListIcon },
+  { value: 'general', label: 'General', icon: ChatBubbleLeftIcon },
 ];
+
+// ─── Helper Functions ─────────────────────────────────────────────────────────
+
+const getStatusBadge = (status: string) => {
+  const colors: Record<string, string> = {
+    borrador: 'bg-gray-100 text-gray-800',
+    enviado: 'bg-blue-100 text-blue-800',
+    revision: 'bg-yellow-100 text-yellow-800',
+    aprobado: 'bg-green-100 text-green-800',
+    rechazado: 'bg-red-100 text-red-800',
+  };
+  const label = CERTIFICATE_STATUS.find(s => s.value === status)?.label || status;
+  return (
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-gray-100'}`}>
+      {label}
+    </span>
+  );
+};
+
+const getCategoryIcon = (category: string): React.ComponentType<React.SVGProps<SVGSVGElement>> => {
+  const cat = WORK_CATEGORIES.find(c => c.value === category.toLowerCase());
+  return cat?.icon || DocumentTextIcon;
+};
+
+// ─── ABMTable Columns for Certificados ────────────────────────────────────────
+
+const certificateColumns: ABMTableColumn<Certificate>[] = [
+  {
+    key: 'number',
+    header: '#',
+    sortable: true,
+    render: (cert) => (
+      <span className="font-medium" style={{ color: 'var(--color-text)' }}>
+        {cert.number}
+      </span>
+    ),
+  },
+  {
+    key: 'project_name',
+    header: 'Proyecto',
+    sortable: true,
+    render: (cert) => (
+      <span style={{ color: 'var(--color-text)' }}>{cert.project_name || '-'}</span>
+    ),
+  },
+  {
+    key: 'period',
+    header: 'Periodo',
+    sortable: true,
+  },
+  {
+    key: 'progress_percentage',
+    header: 'Avance',
+    sortable: true,
+    render: (cert) => (
+      <div className="flex items-center">
+        <div className="w-16 rounded-full h-2 mr-2" style={{ backgroundColor: 'var(--color-border)' }}>
+          <div className="h-2 rounded-full bg-green-500" style={{ width: `${cert.progress_percentage}%` }} />
+        </div>
+        <span className="text-sm" style={{ color: 'var(--color-text)' }}>{cert.progress_percentage}%</span>
+      </div>
+    ),
+  },
+  {
+    key: 'amount',
+    header: 'Monto',
+    sortable: true,
+    render: (cert) => (
+      <span style={{ color: 'var(--color-text)' }}>
+        {cert.currency} ${Number(cert.amount).toLocaleString()}
+      </span>
+    ),
+  },
+  {
+    key: 'status',
+    header: 'Estado',
+    sortable: true,
+    sortValue: (cert) => cert.status,
+    render: (cert) => getStatusBadge(cert.status),
+  },
+];
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Construction() {
   const [activeTab, setActiveTab] = useState<'certificates' | 'worklog' | 'progress'>('certificates');
-  const [certificates] = useState<Certificate[]>(mockCertificates);
-  const [workLog] = useState<WorkLogEntry[]>(mockWorkLog);
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  const [workLog, setWorkLog] = useState<WorkLogEntry[]>([]);
+  const [projects, setProjects] = useState<ProjectProgress[]>([]);
+  const [loadingCerts, setLoadingCerts] = useState(true);
+  const [loadingLogs, setLoadingLogs] = useState(true);
+  const [loadingProjects, setLoadingProjects] = useState(true);
   const [showNewEntryModal, setShowNewEntryModal] = useState(false);
 
-  const getStatusBadge = (status: string) => {
-    const colors: Record<string, string> = {
-      borrador: 'bg-gray-100 text-gray-800',
-      enviado: 'bg-blue-100 text-blue-800',
-      revision: 'bg-yellow-100 text-yellow-800',
-      aprobado: 'bg-green-100 text-green-800',
-      rechazado: 'bg-red-100 text-red-800',
-    };
-    const label = CERTIFICATE_STATUS.find(s => s.value === status)?.label || status;
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-gray-100'}`}>
-        {label}
-      </span>
-    );
+  useEffect(() => {
+    loadCertificates();
+    loadWorkLogs();
+    loadProjects();
+  }, []);
+
+  const loadCertificates = async () => {
+    setLoadingCerts(true);
+    try {
+      const response = await certificatesAPI.list();
+      setCertificates(response.data);
+    } catch (error) {
+      console.error('Error loading certificates:', error);
+      toast.error('Error al cargar certificados');
+    } finally {
+      setLoadingCerts(false);
+    }
   };
 
-  const getCategoryIcon = (category: string) => {
-    const cat = WORK_CATEGORIES.find(c => c.value === category);
-    return cat?.icon || '📝';
+  const loadWorkLogs = async () => {
+    setLoadingLogs(true);
+    try {
+      const response = await workLogsAPI.list();
+      setWorkLog(response.data);
+    } catch (error) {
+      console.error('Error loading work logs:', error);
+      toast.error('Error al cargar bitacora');
+    } finally {
+      setLoadingLogs(false);
+    }
   };
+
+  const loadProjects = async () => {
+    setLoadingProjects(true);
+    try {
+      const response = await projectsAPI.list({ status: 'construccion' });
+      setProjects(response.data);
+    } catch (error) {
+      console.error('Error loading projects:', error);
+    } finally {
+      setLoadingProjects(false);
+    }
+  };
+
+  const avgProgress = projects.length > 0
+    ? Math.round(projects.reduce((sum, p) => sum + (p.progress_percentage || 0), 0) / projects.length)
+    : 0;
 
   return (
     <div className="space-y-6">
@@ -187,7 +210,7 @@ export default function Construction() {
             </div>
             <div className="ml-4">
               <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Proyectos Activos</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>3</p>
+              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>{projects.length}</p>
             </div>
           </div>
         </div>
@@ -197,8 +220,8 @@ export default function Construction() {
               <ClipboardDocumentCheckIcon className="h-6 w-6 text-green-600" />
             </div>
             <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Certificados Mes</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>4</p>
+              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Certificados</p>
+              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>{certificates.length}</p>
             </div>
           </div>
         </div>
@@ -209,7 +232,7 @@ export default function Construction() {
             </div>
             <div className="ml-4">
               <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Avance Promedio</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>72%</p>
+              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>{avgProgress}%</p>
             </div>
           </div>
         </div>
@@ -264,187 +287,143 @@ export default function Construction() {
         </div>
 
         <div className="p-6">
-          {/* Certificates Tab */}
+          {/* ── Certificates Tab ── */}
           {activeTab === 'certificates' && (
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <h3 className="text-lg font-medium" style={{ color: 'var(--color-text)' }}>Certificados de Avance</h3>
                 <button
-                  className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors"
-                  style={{ backgroundColor: 'var(--color-primary)' }}
+                  className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold shadow-sm transition-colors"
+                  style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
                 >
                   <PlusIcon className="-ml-0.5 mr-1.5 h-5 w-5" />
                   Nuevo Certificado
                 </button>
               </div>
-              <div className="overflow-hidden rounded-lg border" style={{ borderColor: 'var(--color-border)' }}>
-                <table className="min-w-full divide-y" style={{ borderColor: 'var(--color-border)' }}>
-                  <thead style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>#</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>Proyecto</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>Periodo</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>Avance</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>Monto</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
-                    {certificates.map((cert) => (
-                      <tr key={cert.id} className="transition-colors hover:opacity-80 cursor-pointer">
-                        <td className="px-6 py-4 whitespace-nowrap text-sm font-medium" style={{ color: 'var(--color-text)' }}>{cert.number}</td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm" style={{ color: 'var(--color-text)' }}>{cert.project_name}</td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm" style={{ color: 'var(--color-text)' }}>{cert.period}</td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="flex items-center">
-                            <div className="w-16 rounded-full h-2 mr-2" style={{ backgroundColor: 'var(--color-border)' }}>
-                              <div className="h-2 rounded-full bg-green-500" style={{ width: `${cert.progress_percentage}%` }} />
-                            </div>
-                            <span className="text-sm" style={{ color: 'var(--color-text)' }}>{cert.progress_percentage}%</span>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm" style={{ color: 'var(--color-text)' }}>${(cert.amount / 1000000).toFixed(1)}M</td>
-                        <td className="px-6 py-4 whitespace-nowrap">{getStatusBadge(cert.status)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+
+              {loadingCerts ? (
+                <div className="flex justify-center py-12">
+                  <div
+                    className="animate-spin rounded-full h-8 w-8 border-4 border-t-transparent"
+                    style={{ borderColor: 'var(--color-border)', borderTopColor: 'var(--color-primary)' }}
+                  />
+                </div>
+              ) : (
+                <ABMTable<Certificate>
+                  data={certificates}
+                  columns={certificateColumns}
+                  keyExtractor={(cert) => cert.id}
+                  onRowClick={(cert) => console.log('Certificate clicked:', cert.number)}
+                  actions={(cert) => (
+                    <>
+                      <ABMTableAction
+                        icon={<EyeIcon className="h-4 w-4" />}
+                        onClick={() => console.log('View', cert.number)}
+                        title="Ver detalle"
+                      />
+                      <ABMTableAction
+                        icon={<PencilSquareIcon className="h-4 w-4" />}
+                        onClick={() => console.log('Edit', cert.number)}
+                        title="Editar"
+                      />
+                    </>
+                  )}
+                />
+              )}
             </div>
           )}
 
-          {/* Work Log Tab */}
+          {/* ── Work Log Tab ── */}
           {activeTab === 'worklog' && (
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <h3 className="text-lg font-medium" style={{ color: 'var(--color-text)' }}>Bitacora de Obra</h3>
                 <button
                   onClick={() => setShowNewEntryModal(true)}
-                  className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors"
-                  style={{ backgroundColor: 'var(--color-primary)' }}
+                  className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold shadow-sm transition-colors"
+                  style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
                 >
                   <PlusIcon className="-ml-0.5 mr-1.5 h-5 w-5" />
                   Nueva Nota
                 </button>
               </div>
-              <div className="space-y-4">
-                {workLog.map((entry) => (
-                  <div key={entry.id} className="p-4 rounded-lg border" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-sidebar-hover)' }}>
-                    <div className="flex justify-between items-start mb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xl">{getCategoryIcon(entry.category)}</span>
-                        <span className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>{entry.category}</span>
-                        <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>- {entry.project_name}</span>
+
+              {loadingLogs ? (
+                <div className="flex justify-center py-12">
+                  <div
+                    className="animate-spin rounded-full h-8 w-8 border-4 border-t-transparent"
+                    style={{ borderColor: 'var(--color-border)', borderTopColor: 'var(--color-primary)' }}
+                  />
+                </div>
+              ) : workLog.length === 0 ? (
+                <div className="text-center py-12">
+                  <DocumentTextIcon className="h-12 w-12 mx-auto mb-3" style={{ color: 'var(--color-text-secondary)' }} />
+                  <p style={{ color: 'var(--color-text-secondary)' }}>No hay entradas en la bitacora</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {workLog.map((entry) => (
+                    <div key={entry.id} className="p-4 rounded-lg border" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-sidebar-hover)' }}>
+                      <div className="flex justify-between items-start mb-2">
+                        <div className="flex items-center gap-2">
+                          {(() => { const CatIcon = getCategoryIcon(entry.category); return <CatIcon className="h-5 w-5" style={{ color: 'var(--color-text-secondary)' }} />; })()}
+                          <span className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>{entry.category}</span>
+                          <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>- {entry.project_name || '-'}</span>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm" style={{ color: 'var(--color-text)' }}>
+                            {new Date(entry.log_date).toLocaleDateString('es-AR')}
+                          </div>
+                          <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                            Por: {entry.author_name || '-'}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <div className="text-sm" style={{ color: 'var(--color-text)' }}>{new Date(entry.date).toLocaleDateString('es-AR')} - {entry.time}</div>
-                        <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>Por: {entry.author}</div>
-                      </div>
+                      <p className="text-sm mb-2" style={{ color: 'var(--color-text)' }}>
+                        {entry.title}
+                        {entry.description && ` - ${entry.description}`}
+                      </p>
                     </div>
-                    <p className="text-sm mb-2" style={{ color: 'var(--color-text)' }}>{entry.description}</p>
-                    {entry.has_attachments && (
-                      <div className="flex items-center gap-1 text-xs" style={{ color: 'var(--color-primary)' }}>
-                        <CameraIcon className="h-4 w-4" />
-                        Archivos adjuntos
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Progress Tab */}
+          {/* ── Progress Tab ── */}
           {activeTab === 'progress' && (
             <div className="space-y-6">
               <h3 className="text-lg font-medium" style={{ color: 'var(--color-text)' }}>Avance de Proyectos</h3>
 
-              {/* Torre Mirador */}
-              <div className="p-4 rounded-lg border" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="font-medium" style={{ color: 'var(--color-text)' }}>Torre Mirador</h4>
-                  <span className="text-2xl font-bold" style={{ color: 'var(--color-primary)' }}>85%</span>
+              {loadingProjects ? (
+                <div className="flex justify-center py-12">
+                  <div
+                    className="animate-spin rounded-full h-8 w-8 border-4 border-t-transparent"
+                    style={{ borderColor: 'var(--color-border)', borderTopColor: 'var(--color-primary)' }}
+                  />
                 </div>
-                <div className="w-full rounded-full h-3 mb-4" style={{ backgroundColor: 'var(--color-border)' }}>
-                  <div className="h-3 rounded-full bg-green-500" style={{ width: '85%' }} />
+              ) : projects.length === 0 ? (
+                <div className="text-center py-12">
+                  <ChartBarIcon className="h-12 w-12 mx-auto mb-3" style={{ color: 'var(--color-text-secondary)' }} />
+                  <p style={{ color: 'var(--color-text-secondary)' }}>No hay proyectos en construccion</p>
                 </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Estructura</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>100%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Mamposteria</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>90%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Instalaciones</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>80%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Terminaciones</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>65%</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Edificio Sol */}
-              <div className="p-4 rounded-lg border" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="font-medium" style={{ color: 'var(--color-text)' }}>Edificio Sol</h4>
-                  <span className="text-2xl font-bold" style={{ color: 'var(--color-primary)' }}>45%</span>
-                </div>
-                <div className="w-full rounded-full h-3 mb-4" style={{ backgroundColor: 'var(--color-border)' }}>
-                  <div className="h-3 rounded-full bg-amber-500" style={{ width: '45%' }} />
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Estructura</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>70%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Mamposteria</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>40%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Instalaciones</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>30%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Terminaciones</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>10%</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Las Acacias */}
-              <div className="p-4 rounded-lg border" style={{ borderColor: 'var(--color-border)' }}>
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="font-medium" style={{ color: 'var(--color-text)' }}>Las Acacias</h4>
-                  <span className="text-2xl font-bold" style={{ color: 'var(--color-primary)' }}>15%</span>
-                </div>
-                <div className="w-full rounded-full h-3 mb-4" style={{ backgroundColor: 'var(--color-border)' }}>
-                  <div className="h-3 rounded-full bg-blue-500" style={{ width: '15%' }} />
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Estructura</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>25%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Mamposteria</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>0%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Instalaciones</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>0%</p>
-                  </div>
-                  <div>
-                    <p style={{ color: 'var(--color-text-secondary)' }}>Terminaciones</p>
-                    <p className="font-medium" style={{ color: 'var(--color-text)' }}>0%</p>
-                  </div>
-                </div>
-              </div>
+              ) : (
+                projects.map((project) => {
+                  const progress = project.progress_percentage || 0;
+                  const barColor = progress >= 75 ? 'bg-green-500' : progress >= 40 ? 'bg-amber-500' : 'bg-blue-500';
+                  return (
+                    <div key={project.id} className="p-4 rounded-lg border" style={{ borderColor: 'var(--color-border)' }}>
+                      <div className="flex justify-between items-center mb-4">
+                        <h4 className="font-medium" style={{ color: 'var(--color-text)' }}>{project.name}</h4>
+                        <span className="text-2xl font-bold" style={{ color: 'var(--color-primary)' }}>{progress}%</span>
+                      </div>
+                      <div className="w-full rounded-full h-3" style={{ backgroundColor: 'var(--color-border)' }}>
+                        <div className={`h-3 rounded-full ${barColor}`} style={{ width: `${progress}%` }} />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
         </div>
@@ -468,8 +447,8 @@ export default function Construction() {
             <button
               type="button"
               onClick={() => setShowNewEntryModal(false)}
-              className="rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm"
-              style={{ backgroundColor: 'var(--color-primary)' }}
+              className="rounded-md px-3 py-2 text-sm font-semibold shadow-sm"
+              style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
             >
               Guardar
             </button>
@@ -481,18 +460,22 @@ export default function Construction() {
             <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Proyecto</label>
             <select className="w-full px-3 py-2 rounded-md border focus:outline-none" style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }}>
               <option value="">Seleccionar proyecto</option>
-              <option value="torre-mirador">Torre Mirador</option>
-              <option value="edificio-sol">Edificio Sol</option>
-              <option value="las-acacias">Las Acacias</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
             </select>
           </div>
           <div>
             <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Categoria</label>
             <select className="w-full px-3 py-2 rounded-md border focus:outline-none" style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }}>
               {WORK_CATEGORIES.map(cat => (
-                <option key={cat.value} value={cat.value}>{cat.icon} {cat.value}</option>
+                <option key={cat.value} value={cat.value}>{cat.label}</option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Titulo</label>
+            <input type="text" className="w-full px-3 py-2 rounded-md border focus:outline-none" style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }} placeholder="Titulo de la nota..." />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -500,8 +483,8 @@ export default function Construction() {
               <input type="date" defaultValue={new Date().toISOString().split('T')[0]} className="w-full px-3 py-2 rounded-md border focus:outline-none" style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }} />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Hora</label>
-              <input type="time" defaultValue={new Date().toTimeString().slice(0, 5)} className="w-full px-3 py-2 rounded-md border focus:outline-none" style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }} />
+              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>Trabajadores</label>
+              <input type="number" min="0" className="w-full px-3 py-2 rounded-md border focus:outline-none" style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }} placeholder="0" />
             </div>
           </div>
           <div>

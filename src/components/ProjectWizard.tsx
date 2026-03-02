@@ -1,432 +1,1205 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   XMarkIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   CheckIcon,
   BuildingOffice2Icon,
+  HomeModernIcon,
+  HomeIcon,
+  BuildingStorefrontIcon,
+  WrenchScrewdriverIcon,
+  ClipboardDocumentListIcon,
+  PencilSquareIcon,
+  KeyIcon,
   MapPinIcon,
-  CubeIcon,
-  DocumentTextIcon,
+  ArrowPathIcon,
+  CheckBadgeIcon,
+  LightBulbIcon,
   SparklesIcon,
-  ArrowRightIcon,
-  ArrowLeftIcon,
+  InformationCircleIcon,
+  ExclamationTriangleIcon,
+  CpuChipIcon,
 } from '@heroicons/react/24/outline';
-import { zonificacionAPI, aiAPI, providersAPI } from '../services/api';
+import { zonificacionAPI, aiAPI } from '../services/api';
 import { georefAPI, GeoRefProvincia, GeoRefDepartamento, GeoRefLocalidad } from '../services/georef';
-import { PROJECT_STATUS } from '../types';
+import { useTheme } from '../contexts/ThemeContext';
 import { toast } from 'sonner';
-import Autocomplete from './Autocomplete';
 
-interface Municipio {
-  id: number;
-  nombre: string;
-  provincia: string;
+// ─── Constants ──────────────────────────────────────────────────────────────
+
+const PROJECT_TYPES = [
+  { value: 'edificio', label: 'Edificio', icon: BuildingOffice2Icon },
+  { value: 'barrio_cerrado', label: 'Barrio Cerrado', icon: HomeModernIcon },
+  { value: 'housing', label: 'Housing', icon: HomeIcon },
+  { value: 'comercial', label: 'Comercial', icon: BuildingStorefrontIcon },
+  { value: 'mixto', label: 'Mixto', icon: WrenchScrewdriverIcon },
+];
+
+const STAGES = [
+  { id: 'pre_proyecto', label: 'Pre-Proyecto', icon: ClipboardDocumentListIcon, desc: 'Evaluación inicial, análisis de mercado y factibilidad' },
+  { id: 'proyecto', label: 'Proyecto', icon: PencilSquareIcon, desc: 'Diseño arquitectónico, planos y trámites de permisos' },
+  { id: 'construccion', label: 'Construcción', icon: WrenchScrewdriverIcon, desc: 'Ejecución de obra, control de avance y gestión de contratistas' },
+  { id: 'entrega', label: 'Entrega', icon: KeyIcon, desc: 'Habilitación, escrituración y entrega de unidades' },
+];
+
+const UNIT_TYPES = [
+  { id: 'monoambiente', label: 'Monoambiente', defaultM2: 35 },
+  { id: '2amb', label: '2 Ambientes', defaultM2: 50 },
+  { id: '3amb', label: '3 Ambientes', defaultM2: 75 },
+  { id: '4amb', label: '4 Ambientes', defaultM2: 100 },
+  { id: 'local', label: 'Local Comercial', defaultM2: 60 },
+  { id: 'cochera', label: 'Cochera', defaultM2: 15 },
+  { id: 'oficina', label: 'Oficina', defaultM2: 40 },
+  { id: 'duplex', label: 'Dúplex', defaultM2: 120 },
+  { id: 'ph', label: 'PH', defaultM2: 90 },
+  { id: 'lote', label: 'Lote', defaultM2: 300 },
+];
+
+const WIZARD_STEPS = [
+  { label: 'Info Básica', icon: ClipboardDocumentListIcon },
+  { label: 'Ubicación', icon: MapPinIcon },
+  { label: 'Unidades', icon: HomeIcon },
+  { label: 'Estado', icon: ArrowPathIcon },
+  { label: 'Resumen', icon: CheckBadgeIcon },
+];
+
+// ─── Types ──────────────────────────────────────────────────────────────────
+
+interface UnitDef {
+  typeId: string;
+  label: string;
+  qty: number;
+  m2: number;
 }
 
-interface Zonificacion {
-  id: number;
-  codigo: string;
-  nombre: string;
-  fot?: string;
-  fos?: string;
-  altura_maxima?: string;
-  municipio_id: number;
-}
-
-// Stage-specific data - dynamic fields per stage
-interface StageFormData {
-  [key: string]: string | File[];
-}
-
-// File attachment for stages
-interface StageFile {
+interface WizardData {
   name: string;
-  size: number;
-  type: string;
-}
-
-interface ProjectFormData {
   code: string;
-  name: string;
+  type: string;
   description: string;
-  provincia: string;
-  city: string;
-  barrio: string;
+  // Location
+  province: string;
+  partido: string;
+  localidad: string;
   address: string;
-  land_location: string;
-  total_units: number;
-  status: string;
+  // Zoning
   municipio_id?: number;
   zonificacion_id?: number;
-  // Stage configurations
-  stages: Record<string, StageFormData>;
+  fot: string;
+  fos: string;
+  alturaMax: string;
+  superfTerr: string;
+  superfConst: string;
+  // Units
+  units: UnitDef[];
+  // Stage
+  currentStage: string;
+  // Stage-specific fields (flat)
+  estudioMercado: string;
+  factibilidad: string;
+  valorTerreno: string;
+  consultor: string;
+  obsPreProy: string;
+  arquitecto: string;
+  estudio: string;
+  fechaPlanos: string;
+  permisoMunicipal: string;
+  expediente: string;
+  costoProyecto: string;
+  contratista: string;
+  directorObra: string;
+  inicioObra: string;
+  finEstimado: string;
+  presupuesto: string;
+  etapaObra: string;
+  fechaHab: string;
+  estadoHab: string;
+  escribano: string;
+  nroRegistro: string;
+  inicioEntregas: string;
+  finEntregas: string;
 }
 
 interface ProjectWizardProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: ProjectFormData) => Promise<void>;
+  onSubmit: (data: any) => Promise<void>;
 }
 
-const STEPS = [
-  { id: 1, name: 'Información Básica', icon: DocumentTextIcon, description: 'Nombre y código del proyecto' },
-  { id: 2, name: 'Ubicación', icon: MapPinIcon, description: 'Dirección y zonificación' },
-  { id: 3, name: 'Detalles', icon: CubeIcon, description: 'Unidades y estado' },
-  { id: 4, name: 'Resumen', icon: BuildingOffice2Icon, description: 'Confirmar datos' },
-];
+const initialData: WizardData = {
+  name: '', code: '', type: '', description: '',
+  province: '', partido: '', localidad: '', address: '',
+  municipio_id: undefined, zonificacion_id: undefined,
+  fot: '', fos: '', alturaMax: '', superfTerr: '', superfConst: '',
+  units: [],
+  currentStage: '',
+  estudioMercado: '', factibilidad: '', valorTerreno: '', consultor: '', obsPreProy: '',
+  arquitecto: '', estudio: '', fechaPlanos: '', permisoMunicipal: '', expediente: '', costoProyecto: '',
+  contratista: '', directorObra: '', inicioObra: '', finEstimado: '', presupuesto: '', etapaObra: '',
+  fechaHab: '', estadoHab: '', escribano: '', nroRegistro: '', inicioEntregas: '', finEntregas: '',
+};
 
-// Default empty stage data
-const createEmptyStage = (): StageFormData => ({
-  files: [],
-});
+// ─── Sub-components ─────────────────────────────────────────────────────────
 
-// Stage definitions with specific fields per stage
-const STAGE_DEFINITIONS: Record<string, {
-  name: string;
-  description: string;
-  icon: string;
-  fields: { key: string; label: string; type: 'text' | 'date' | 'number' | 'select' | 'textarea' | 'provider'; placeholder?: string; options?: string[]; colSpan?: number; providerType?: string }[];
-}> = {
-  'pre_proyecto': {
-    name: 'Pre-Proyecto',
-    description: 'Evaluación inicial, análisis de mercado y factibilidad del proyecto.',
-    icon: '📋',
-    fields: [
-      { key: 'estudio_mercado', label: 'Estudio de Mercado', type: 'select', options: ['Pendiente', 'En curso', 'Completado'], colSpan: 1 },
-      { key: 'factibilidad', label: 'Factibilidad Económica', type: 'select', options: ['Pendiente', 'Aprobada', 'Rechazada'], colSpan: 1 },
-      { key: 'valor_terreno', label: 'Valor del Terreno (USD)', type: 'number', placeholder: '150000', colSpan: 1 },
-      { key: 'superficie_terreno', label: 'Superficie (m²)', type: 'number', placeholder: '500', colSpan: 1 },
-      { key: 'consultor', label: 'Consultor / Desarrollador', type: 'provider', placeholder: 'Buscar consultor...', colSpan: 2, providerType: 'consultor' },
-      { key: 'notas', label: 'Observaciones', type: 'textarea', placeholder: 'Notas sobre la evaluación inicial...', colSpan: 2 },
-    ]
-  },
-  'proyecto': {
-    name: 'Proyecto',
-    description: 'Diseño arquitectónico, planos y trámites de permisos.',
-    icon: '📐',
-    fields: [
-      { key: 'arquitecto', label: 'Arquitecto', type: 'provider', placeholder: 'Buscar arquitecto...', colSpan: 1, providerType: 'arquitecto' },
-      { key: 'estudio', label: 'Estudio de Arquitectura', type: 'provider', placeholder: 'Buscar estudio...', colSpan: 1, providerType: 'estudio_arquitectura' },
-      { key: 'fecha_planos', label: 'Fecha Entrega Planos', type: 'date', colSpan: 1 },
-      { key: 'estado_planos', label: 'Estado Planos', type: 'select', options: ['Pendiente', 'En diseño', 'En revisión', 'Aprobados'], colSpan: 1 },
-      { key: 'permiso_municipal', label: 'Permiso Municipal', type: 'select', options: ['No iniciado', 'En trámite', 'Observado', 'Aprobado'], colSpan: 1 },
-      { key: 'expediente', label: 'Nº Expediente', type: 'text', placeholder: 'EXP-2024-XXXX', colSpan: 1 },
-      { key: 'costo_proyecto', label: 'Costo Proyecto (USD)', type: 'number', placeholder: '25000', colSpan: 1 },
-      { key: 'fecha_aprobacion', label: 'Fecha Aprobación Est.', type: 'date', colSpan: 1 },
-      { key: 'notas', label: 'Observaciones', type: 'textarea', placeholder: 'Detalles del proyecto...', colSpan: 2 },
-    ]
-  },
-  'construccion': {
-    name: 'Construcción',
-    description: 'Ejecución de obra, control de avance y gestión de contratistas.',
-    icon: '🏗️',
-    fields: [
-      { key: 'contratista', label: 'Contratista Principal', type: 'provider', placeholder: 'Buscar contratista...', colSpan: 1, providerType: 'contratista' },
-      { key: 'director_obra', label: 'Director de Obra', type: 'provider', placeholder: 'Buscar director...', colSpan: 1, providerType: 'director_obra' },
-      { key: 'fecha_inicio', label: 'Inicio de Obra', type: 'date', colSpan: 1 },
-      { key: 'fecha_fin_est', label: 'Fin Estimado', type: 'date', colSpan: 1 },
-      { key: 'presupuesto_obra', label: 'Presupuesto (USD)', type: 'number', placeholder: '500000', colSpan: 1 },
-      { key: 'avance_actual', label: 'Avance Actual (%)', type: 'number', placeholder: '0', colSpan: 1 },
-      { key: 'etapa_actual', label: 'Etapa Actual', type: 'select', options: ['Excavación', 'Fundaciones', 'Estructura', 'Mampostería', 'Instalaciones', 'Terminaciones', 'Detalles finales'], colSpan: 2 },
-      { key: 'notas', label: 'Notas de Obra', type: 'textarea', placeholder: 'Observaciones de avance...', colSpan: 2 },
-    ]
-  },
-  'entrega': {
-    name: 'Entrega',
-    description: 'Habilitación, escrituración y entrega de unidades.',
-    icon: '🔑',
-    fields: [
-      { key: 'fecha_habilitacion', label: 'Fecha Habilitación', type: 'date', colSpan: 1 },
-      { key: 'estado_habilitacion', label: 'Estado Habilitación', type: 'select', options: ['Pendiente', 'En trámite', 'Aprobada'], colSpan: 1 },
-      { key: 'escribano', label: 'Escribano', type: 'provider', placeholder: 'Buscar escribano...', colSpan: 1, providerType: 'escribano' },
-      { key: 'registro', label: 'Nº Registro', type: 'text', placeholder: 'Registro notarial', colSpan: 1 },
-      { key: 'fecha_inicio_entregas', label: 'Inicio Entregas', type: 'date', colSpan: 1 },
-      { key: 'fecha_fin_entregas', label: 'Fin Entregas Est.', type: 'date', colSpan: 1 },
-      { key: 'unidades_entregadas', label: 'Unidades Entregadas', type: 'number', placeholder: '0', colSpan: 1 },
-      { key: 'unidades_pendientes', label: 'Unidades Pendientes', type: 'number', placeholder: '0', colSpan: 1 },
-      { key: 'notas', label: 'Observaciones', type: 'textarea', placeholder: 'Detalles de entregas...', colSpan: 2 },
-    ]
-  },
-  'completado': {
-    name: 'Completado',
-    description: 'Proyecto finalizado, garantías y cierre administrativo.',
-    icon: '✅',
-    fields: [
-      { key: 'fecha_cierre', label: 'Fecha de Cierre', type: 'date', colSpan: 1 },
-      { key: 'garantia_hasta', label: 'Garantía Hasta', type: 'date', colSpan: 1 },
-      { key: 'total_vendido', label: 'Total Vendido (USD)', type: 'number', placeholder: '0', colSpan: 1 },
-      { key: 'rentabilidad', label: 'Rentabilidad (%)', type: 'number', placeholder: '0', colSpan: 1 },
-      { key: 'documentacion', label: 'Documentación', type: 'select', options: ['Incompleta', 'En proceso', 'Completa'], colSpan: 2 },
-      { key: 'notas', label: 'Notas Finales', type: 'textarea', placeholder: 'Resumen del proyecto...', colSpan: 2 },
-    ]
+function WizardInput({ label, placeholder, value, onChange, type = 'text', required, hint }: {
+  label: string; placeholder?: string; value: string; onChange: (v: string) => void;
+  type?: string; required?: boolean; hint?: string | null;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+        {label}{required && <span className="ml-0.5" style={{ color: 'var(--color-danger)' }}>*</span>}
+      </label>
+      <input
+        type={type}
+        placeholder={placeholder}
+        value={value || ''}
+        onChange={e => onChange(e.target.value)}
+        className="rounded-lg px-3.5 py-2.5 text-sm outline-none transition-all duration-200 focus:ring-2"
+        style={{
+          backgroundColor: 'var(--color-background)',
+          border: '1px solid var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      />
+      {hint && <span className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>{hint}</span>}
+    </div>
+  );
+}
+
+function WizardSelect({ label, value, onChange, options, placeholder, required }: {
+  label: string; value: string; onChange: (v: string) => void;
+  options: { value: string; label: string }[]; placeholder?: string; required?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+        {label}{required && <span className="ml-0.5" style={{ color: 'var(--color-danger)' }}>*</span>}
+      </label>
+      <select
+        value={value || ''}
+        onChange={e => onChange(e.target.value)}
+        className="rounded-lg px-3.5 py-2.5 text-sm outline-none transition-all duration-200 cursor-pointer focus:ring-2"
+        style={{
+          backgroundColor: 'var(--color-background)',
+          border: '1px solid var(--color-border)',
+          color: value ? 'var(--color-text)' : 'var(--color-text-secondary)',
+        }}
+      >
+        <option value="">{placeholder || 'Seleccionar...'}</option>
+        {options.map((o, i) => (
+          <option key={`${o.value}-${i}`} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function WizardTextArea({ label, placeholder, value, onChange, rows = 3 }: {
+  label: string; placeholder?: string; value: string; onChange: (v: string) => void; rows?: number;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>{label}</label>
+      <textarea
+        placeholder={placeholder}
+        value={value || ''}
+        onChange={e => onChange(e.target.value)}
+        rows={rows}
+        className="rounded-lg px-3.5 py-2.5 text-sm outline-none transition-all duration-200 resize-y font-[inherit] focus:ring-2"
+        style={{
+          backgroundColor: 'var(--color-background)',
+          border: '1px solid var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      />
+    </div>
+  );
+}
+
+// ─── AI Assistant ───────────────────────────────────────────────────────────
+
+interface AIMessage {
+  type: 'hint' | 'tip' | 'info' | 'warning';
+  text: string;
+}
+
+function getAIMessages(step: number, data: WizardData): AIMessage[] {
+  const messages: AIMessage[] = [];
+
+  if (step === 0) {
+    if (!data.name) {
+      messages.push({ type: 'hint', text: 'Ingresá el nombre del proyecto para recibir sugerencias personalizadas.' });
+    } else {
+      messages.push({ type: 'tip', text: `"${data.name}" — buen nombre. Asegurate de que el código sea único para identificar el proyecto internamente.` });
+      if (data.type === 'edificio') {
+        messages.push({ type: 'info', text: 'Para edificios, verificá la altura máxima permitida en la zonificación del terreno.' });
+      }
+      if (data.type === 'barrio_cerrado') {
+        messages.push({ type: 'info', text: 'Para barrios cerrados, considerá incluir lotes como tipología de unidad.' });
+      }
+    }
   }
-};
 
-const initialFormData: ProjectFormData = {
-  code: '',
-  name: '',
-  description: '',
-  provincia: '',
-  city: '',
-  barrio: '',
-  address: '',
-  land_location: '',
-  total_units: 1,
-  status: 'pre_proyecto',
-  municipio_id: undefined,
-  zonificacion_id: undefined,
-  stages: {
-    'pre_proyecto': createEmptyStage(),
-    'proyecto': createEmptyStage(),
-    'construccion': createEmptyStage(),
-    'entrega': createEmptyStage(),
-    'completado': createEmptyStage(),
-  },
-};
+  if (step === 1) {
+    if (data.province === 'Ciudad Autónoma de Buenos Aires' || data.province === 'CABA') {
+      messages.push({ type: 'tip', text: 'Detecté CABA como provincia. Puedo buscar la zonificación automáticamente si cargás la dirección.' });
+    }
+    if (data.address && !data.zonificacion_id) {
+      messages.push({ type: 'warning', text: 'Cargaste dirección pero no seleccionaste zonificación. Verificá FOT y FOS antes de avanzar.' });
+    }
+    if (!data.province) {
+      messages.push({ type: 'hint', text: 'Seleccioná la provincia para filtrar partidos y localidades disponibles.' });
+    }
+  }
 
-export default function ProjectWizard({ isOpen, onClose, onSubmit }: ProjectWizardProps) {
-  const [currentStep, setCurrentStep] = useState(1);
-  const [formData, setFormData] = useState<ProjectFormData>(initialFormData);
-  const [saving, setSaving] = useState(false);
-  const [municipios, setMunicipios] = useState<Municipio[]>([]);
-  const [zonificaciones, setZonificaciones] = useState<Zonificacion[]>([]);
-  const [selectedZonificacion, setSelectedZonificacion] = useState<Zonificacion | null>(null);
+  if (step === 2) {
+    const totalUnits = data.units?.reduce((sum, u) => sum + u.qty, 0) || 0;
+    if (totalUnits === 0) {
+      messages.push({ type: 'hint', text: 'Definí las tipologías y cantidades. Esto es clave para contratos, entregas y comercialización.' });
+    } else {
+      const totalM2 = data.units?.reduce((sum, u) => sum + (u.qty * u.m2), 0) || 0;
+      messages.push({ type: 'info', text: `${totalUnits} unidades · ${totalM2.toLocaleString('es-AR')} m² totales estimados.` });
+      if (data.type === 'edificio' && !data.units?.some(u => u.typeId === 'cochera' && u.qty > 0)) {
+        messages.push({ type: 'warning', text: 'No incluiste cocheras. Muchos municipios exigen un mínimo de cocheras por unidad funcional.' });
+      }
+    }
+  }
 
-  // GeoRef API state
+  if (step === 3) {
+    if (!data.currentStage) {
+      messages.push({ type: 'hint', text: 'Seleccioná en qué etapa está el proyecto hoy. Solo te voy a pedir los datos de esa etapa.' });
+    } else {
+      const stage = STAGES.find(s => s.id === data.currentStage);
+      messages.push({ type: 'tip', text: `Proyecto en etapa "${stage?.label}". Los datos de etapas posteriores los vas a completar cuando avance la obra.` });
+    }
+  }
+
+  if (step === 4) {
+    const warnings: string[] = [];
+    if (!data.province) warnings.push('ubicación');
+    if (!data.zonificacion_id && !data.fot) warnings.push('zonificación');
+    const totalUnits = data.units?.reduce((sum, u) => sum + u.qty, 0) || 0;
+    if (totalUnits === 0) warnings.push('unidades');
+    if (warnings.length > 0) {
+      messages.push({ type: 'warning', text: `Falta completar: ${warnings.join(', ')}. Podés agregarlos después desde el detalle del proyecto.` });
+    } else {
+      messages.push({ type: 'tip', text: '¡Todo listo! El proyecto tiene toda la info básica necesaria para arrancar.' });
+    }
+  }
+
+  return messages;
+}
+
+function AIAssistant({ step, data }: { step: number; data: WizardData }) {
+  const messages = getAIMessages(step, data);
+  const [visible, setVisible] = useState<number[]>([]);
+  const { config } = useTheme();
+
+  const depsKey = `${step}-${data.name}-${data.type}-${data.province}-${data.address}-${data.currentStage}-${data.units?.map(u => u.qty).join(',')}`;
+
+  useEffect(() => {
+    setVisible([]);
+    messages.forEach((_, i) => {
+      setTimeout(() => setVisible(prev => [...prev, i]), 300 + i * 400);
+    });
+  }, [depsKey]);
+
+  const iconMap: Record<string, React.ComponentType<React.SVGProps<SVGSVGElement>>> = { hint: LightBulbIcon, tip: SparklesIcon, info: InformationCircleIcon, warning: ExclamationTriangleIcon };
+  const colorMap: Record<string, string> = {
+    hint: config.primary,
+    tip: config.success,
+    info: '#8b5cf6',
+    warning: config.warning,
+  };
+
+  return (
+    <div
+      className="w-56 flex-shrink-0 flex flex-col gap-2 pl-4"
+      style={{ borderLeft: '1px solid var(--color-border)' }}
+    >
+      <div className="flex items-center gap-2 mb-1">
+        <div
+          className="w-7 h-7 rounded-full flex items-center justify-center text-sm"
+          style={{ background: `linear-gradient(135deg, ${config.primary}, #3b82f6)` }}
+        >
+          <CpuChipIcon className="h-4 w-4 text-white" />
+        </div>
+        <span className="text-xs font-semibold" style={{ color: 'var(--color-text)' }}>Asistente IA</span>
+      </div>
+      {messages.map((msg, i) => (
+        <div
+          key={`${step}-${i}-${msg.text.slice(0, 20)}`}
+          className="rounded-lg px-3 py-2.5 text-xs leading-relaxed transition-all duration-400"
+          style={{
+            backgroundColor: `${colorMap[msg.type]}15`,
+            border: `1px solid ${colorMap[msg.type]}30`,
+            color: 'var(--color-text-secondary)',
+            opacity: visible.includes(i) ? 1 : 0,
+            transform: visible.includes(i) ? 'translateY(0)' : 'translateY(8px)',
+          }}
+        >
+          {(() => { const I = iconMap[msg.type]; return I ? <I className="h-3.5 w-3.5 inline mr-1" /> : null; })()}
+          {msg.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── Step Indicator ─────────────────────────────────────────────────────────
+
+function StepIndicator({ steps, current }: { steps: typeof WIZARD_STEPS; current: number }) {
+  const { config } = useTheme();
+
+  return (
+    <div className="flex items-center justify-center py-5 select-none">
+      {steps.map((s, i) => (
+        <div key={i} className="flex items-center">
+          <div className="flex flex-col items-center gap-1.5">
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center text-lg transition-all duration-400"
+              style={{
+                background: i < current
+                  ? `linear-gradient(135deg, ${config.success}, ${config.success}dd)`
+                  : i === current
+                    ? `linear-gradient(135deg, ${config.primary}, ${config.primaryHover})`
+                    : 'var(--color-background)',
+                border: i === current
+                  ? `2px solid ${config.primary}`
+                  : '2px solid var(--color-border)',
+                color: i <= current ? 'white' : 'var(--color-text-secondary)',
+                boxShadow: i === current ? `0 0 20px ${config.primary}40` : 'none',
+              }}
+            >
+              {i < current ? <CheckIcon className="h-4 w-4" /> : <s.icon className="h-5 w-5" />}
+            </div>
+            <span
+              className="text-[11px] hidden sm:block transition-colors duration-300"
+              style={{
+                fontWeight: i === current ? 600 : 400,
+                color: i <= current ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              }}
+            >
+              {s.label}
+            </span>
+          </div>
+          {i < steps.length - 1 && (
+            <div
+              className="h-0.5 rounded-full mx-2 mb-5 transition-all duration-500"
+              style={{
+                width: 60,
+                background: i < current
+                  ? `linear-gradient(90deg, ${config.success}, ${config.primary})`
+                  : 'var(--color-border)',
+              }}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── Step 1: Info Básica ────────────────────────────────────────────────────
+
+function Step1({ data, setData }: { data: WizardData; setData: (d: WizardData) => void }) {
+  const { config } = useTheme();
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h2 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>Información Básica</h2>
+        <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>Contanos sobre tu proyecto</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <WizardInput label="Nombre del Proyecto" placeholder="Ej: Torre Mirador" value={data.name}
+          onChange={v => setData({ ...data, name: v })} required />
+        <WizardInput label="Código" placeholder="Ej: PROJ-001" value={data.code}
+          onChange={v => setData({ ...data, code: v })} hint="Identificador interno único" />
+      </div>
+
+      <div>
+        <label className="text-xs font-medium mb-2 block" style={{ color: 'var(--color-text-secondary)' }}>
+          Tipo de Proyecto <span style={{ color: 'var(--color-danger)' }}>*</span>
+        </label>
+        <div className="flex flex-wrap gap-3">
+          {PROJECT_TYPES.map(t => (
+            <button
+              key={t.value}
+              type="button"
+              onClick={() => setData({ ...data, type: t.value })}
+              className="flex-1 min-w-28 flex flex-col items-center gap-1.5 rounded-lg py-3.5 px-2 cursor-pointer transition-all duration-200 active:scale-95"
+              style={{
+                backgroundColor: data.type === t.value ? `${config.primary}20` : 'var(--color-background)',
+                border: `1.5px solid ${data.type === t.value ? `${config.primary}80` : 'var(--color-border)'}`,
+                boxShadow: data.type === t.value ? `0 0 16px ${config.primary}20` : 'none',
+              }}
+            >
+              <t.icon className="h-7 w-7" />
+              <span className="text-xs font-medium" style={{
+                color: data.type === t.value ? config.primary : 'var(--color-text-secondary)',
+              }}>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <WizardTextArea label="Descripción" placeholder="Describe tu proyecto: características, amenities, público objetivo..."
+        value={data.description} onChange={v => setData({ ...data, description: v })} />
+    </div>
+  );
+}
+
+// ─── Step 2: Ubicación ──────────────────────────────────────────────────────
+
+function Step2({ data, setData }: { data: WizardData; setData: (d: WizardData) => void }) {
+  const { config } = useTheme();
   const [provincias, setProvincias] = useState<GeoRefProvincia[]>([]);
   const [departamentos, setDepartamentos] = useState<GeoRefDepartamento[]>([]);
   const [localidades, setLocalidades] = useState<GeoRefLocalidad[]>([]);
-  const [geoLoading, setGeoLoading] = useState({ provincias: false, departamentos: false, localidades: false });
+  const [municipios, setMunicipios] = useState<{ id: number; nombre: string; provincia: string }[]>([]);
+  const [zonificaciones, setZonificaciones] = useState<{ id: number; codigo: string; nombre: string; fot?: string; fos?: string; altura_maxima?: string }[]>([]);
+  const [cabaSearching, setCabaSearching] = useState(false);
 
-  // AI Assistant state
-  const [aiSuggestion, setAiSuggestion] = useState<string>('');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [lastAiContext, setLastAiContext] = useState('');
+  // Load provincias on mount
+  useEffect(() => {
+    georefAPI.getProvincias().then(setProvincias).catch(() => {});
+    zonificacionAPI.listMunicipios().then(r => {
+      if (r.data.length === 0) {
+        zonificacionAPI.initDefaults().then(() =>
+          zonificacionAPI.listMunicipios().then(r2 => setMunicipios(r2.data))
+        );
+      } else {
+        setMunicipios(r.data);
+      }
+    }).catch(() => {});
+  }, []);
 
-  // Stage tab state
-  const [activeStageTab, setActiveStageTab] = useState<string>('pre_proyecto');
+  // Load departamentos when province changes
+  useEffect(() => {
+    if (!data.province) { setDepartamentos([]); return; }
+    if (data.province.toLowerCase().includes('ciudad autónoma')) {
+      georefAPI.getLocalidades({ provinciaId: data.province, max: 50 })
+        .then(locs => setDepartamentos(locs.map(l => ({ id: l.id, nombre: l.nombre, provincia: { id: '', nombre: data.province } }))))
+        .catch(() => setDepartamentos([]));
+    } else {
+      georefAPI.getDepartamentos(data.province)
+        .then(setDepartamentos)
+        .catch(() => setDepartamentos([]));
+    }
+  }, [data.province]);
 
-  // Reset form when wizard opens
+  // Load localidades when partido changes
+  useEffect(() => {
+    if (data.province?.toLowerCase().includes('ciudad autónoma') || !data.partido || !data.province) {
+      setLocalidades([]);
+      return;
+    }
+    const depto = departamentos.find(d => d.nombre === data.partido);
+    if (depto) {
+      georefAPI.getLocalidades({ provinciaId: data.province, departamentoId: depto.id })
+        .then(setLocalidades)
+        .catch(() => setLocalidades([]));
+    }
+  }, [data.partido, data.province, departamentos]);
+
+  // Load zonificaciones when municipio changes
+  useEffect(() => {
+    if (!data.municipio_id) { setZonificaciones([]); return; }
+    zonificacionAPI.list({ municipio_id: data.municipio_id })
+      .then(r => setZonificaciones(r.data))
+      .catch(() => setZonificaciones([]));
+  }, [data.municipio_id]);
+
+  // Auto-fill zoning info when zonificacion is selected
+  useEffect(() => {
+    if (data.zonificacion_id) {
+      const zon = zonificaciones.find(z => z.id === data.zonificacion_id);
+      if (zon) {
+        setData({
+          ...data,
+          fot: zon.fot || data.fot,
+          fos: zon.fos || data.fos,
+          alturaMax: zon.altura_maxima || data.alturaMax,
+        });
+      }
+    }
+  }, [data.zonificacion_id]);
+
+  const isCABA = data.province?.toLowerCase().includes('ciudad autónoma') || data.province === 'CABA';
+
+  const handleCABASearch = async () => {
+    if (!data.address) return;
+    setCabaSearching(true);
+    try {
+      const response = await zonificacionAPI.buscarCABA(data.address);
+      if (response.data?.zonificacion) {
+        const z = response.data.zonificacion;
+        setData({ ...data, fot: z.fot || '', fos: z.fos || '', alturaMax: z.altura_maxima || '' });
+        toast.success('Zonificación encontrada');
+      } else {
+        toast.info('No se encontró zonificación para esa dirección');
+      }
+    } catch {
+      toast.error('Error al buscar zonificación CABA');
+    } finally {
+      setCabaSearching(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h2 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>Ubicación del Proyecto</h2>
+        <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>Definí la ubicación y zonificación del terreno</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <WizardSelect
+          label="Provincia"
+          value={data.province}
+          required
+          onChange={v => setData({ ...data, province: v, partido: '', localidad: '' })}
+          options={provincias.map(p => ({ value: p.nombre, label: p.nombre }))}
+          placeholder="Seleccionar provincia"
+        />
+        {departamentos.length > 0 ? (
+          <WizardSelect
+            label={isCABA ? 'Barrio' : 'Partido / Departamento'}
+            value={data.partido}
+            onChange={v => setData({ ...data, partido: v, localidad: '' })}
+            options={departamentos.map(d => ({ value: d.nombre, label: d.nombre }))}
+            placeholder={isCABA ? 'Seleccionar barrio' : 'Seleccionar partido'}
+          />
+        ) : (
+          <WizardInput label="Partido / Departamento" placeholder="Ej: La Plata"
+            value={data.partido} onChange={v => setData({ ...data, partido: v })} />
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        {localidades.length > 0 ? (
+          <WizardSelect
+            label="Localidad"
+            value={data.localidad}
+            onChange={v => setData({ ...data, localidad: v })}
+            options={localidades.map(l => ({ value: l.nombre, label: l.nombre }))}
+            placeholder="Seleccionar localidad"
+          />
+        ) : (
+          <WizardInput label="Localidad" placeholder="Ej: City Bell"
+            value={data.localidad} onChange={v => setData({ ...data, localidad: v })} />
+        )}
+        <WizardInput label="Dirección" placeholder="Ej: Av. Libertador 1234"
+          value={data.address} onChange={v => setData({ ...data, address: v })} />
+      </div>
+
+      {/* Zonificación */}
+      <div className="rounded-xl p-4" style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)' }}>
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>Zonificación</span>
+          <div className="flex items-center gap-2">
+            {municipios.length > 0 && (
+              <select
+                value={data.municipio_id || ''}
+                onChange={e => setData({ ...data, municipio_id: e.target.value ? Number(e.target.value) : undefined, zonificacion_id: undefined })}
+                className="rounded-md px-2 py-1 text-xs"
+                style={{ backgroundColor: 'var(--color-card)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+              >
+                <option value="">Municipio...</option>
+                {municipios.map(m => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+              </select>
+            )}
+            {zonificaciones.length > 0 && (
+              <select
+                value={data.zonificacion_id || ''}
+                onChange={e => setData({ ...data, zonificacion_id: e.target.value ? Number(e.target.value) : undefined })}
+                className="rounded-md px-2 py-1 text-xs"
+                style={{ backgroundColor: 'var(--color-card)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+              >
+                <option value="">Código zoning...</option>
+                {zonificaciones.map(z => <option key={z.id} value={z.id}>{z.codigo} - {z.nombre}</option>)}
+              </select>
+            )}
+            {isCABA && (
+              <button
+                type="button"
+                onClick={handleCABASearch}
+                disabled={cabaSearching || !data.address}
+                className="rounded-md px-3 py-1 text-[11px] font-semibold text-white transition-all duration-200 active:scale-95 disabled:opacity-50"
+                style={{ background: `linear-gradient(135deg, ${config.primary}, #3b82f6)` }}
+              >
+                {cabaSearching ? '...' : '🔍 Buscar en CABA'}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <WizardInput label="FOT" placeholder="Ej: 3.5" value={data.fot}
+            onChange={v => setData({ ...data, fot: v })} type="number" />
+          <WizardInput label="FOS" placeholder="Ej: 0.6" value={data.fos}
+            onChange={v => setData({ ...data, fos: v })} type="number" />
+          <WizardInput label="Altura Máx. (m)" placeholder="Ej: 31" value={data.alturaMax}
+            onChange={v => setData({ ...data, alturaMax: v })} type="number" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <WizardInput label="Superficie Terreno (m²)" placeholder="Ej: 500" value={data.superfTerr}
+          onChange={v => setData({ ...data, superfTerr: v })} type="number" />
+        <WizardInput label="Superficie Construible (m²)" placeholder="Ej: 1750" value={data.superfConst}
+          onChange={v => setData({ ...data, superfConst: v })} type="number"
+          hint={data.fot && data.superfTerr ? `FOT × Terreno = ${(parseFloat(data.fot) * parseFloat(data.superfTerr)).toLocaleString('es-AR')} m²` : null} />
+      </div>
+    </div>
+  );
+}
+
+// ─── Step 3: Unidades ───────────────────────────────────────────────────────
+
+function Step3({ data, setData }: { data: WizardData; setData: (d: WizardData) => void }) {
+  const { config } = useTheme();
+  const units = data.units || [];
+
+  const addUnit = (typeId: string) => {
+    const unitType = UNIT_TYPES.find(u => u.id === typeId);
+    if (!unitType || units.some(u => u.typeId === typeId)) return;
+    setData({ ...data, units: [...units, { typeId, label: unitType.label, qty: 1, m2: unitType.defaultM2 }] });
+  };
+
+  const removeUnit = (typeId: string) => {
+    setData({ ...data, units: units.filter(u => u.typeId !== typeId) });
+  };
+
+  const updateUnit = (typeId: string, field: 'qty' | 'm2', value: string) => {
+    setData({
+      ...data,
+      units: units.map(u => u.typeId === typeId ? { ...u, [field]: parseInt(value) || 0 } : u),
+    });
+  };
+
+  const totalUnits = units.reduce((sum, u) => sum + u.qty, 0);
+  const totalM2 = units.reduce((sum, u) => sum + (u.qty * u.m2), 0);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h2 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>Unidades del Proyecto</h2>
+        <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>Definí las tipologías, cantidades y superficies</p>
+      </div>
+
+      {/* Chips */}
+      <div>
+        <label className="text-xs font-medium mb-2 block" style={{ color: 'var(--color-text-secondary)' }}>
+          Agregar tipología
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {UNIT_TYPES.map(t => {
+            const added = units.some(u => u.typeId === t.id);
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => added ? removeUnit(t.id) : addUnit(t.id)}
+                className="rounded-full px-3.5 py-1.5 text-xs cursor-pointer transition-all duration-200 active:scale-95"
+                style={{
+                  backgroundColor: added ? `${config.primary}20` : 'var(--color-background)',
+                  border: `1px solid ${added ? `${config.primary}60` : 'var(--color-border)'}`,
+                  color: added ? config.primary : 'var(--color-text-secondary)',
+                  fontWeight: added ? 600 : 400,
+                }}
+              >
+                {added ? '✕ ' : '+ '}{t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Table */}
+      {units.length > 0 && (
+        <div className="rounded-xl overflow-hidden" style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)' }}>
+          {/* Header */}
+          <div
+            className="grid gap-4 px-4 py-2.5"
+            style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr', borderBottom: '1px solid var(--color-border)' }}
+          >
+            {['Tipología', 'Cantidad', 'm² c/u', 'm² Total'].map(h => (
+              <span key={h} className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>{h}</span>
+            ))}
+          </div>
+          {/* Rows */}
+          {units.map((u, i) => (
+            <div
+              key={u.typeId}
+              className="grid gap-4 px-4 py-2.5 items-center animate-in fade-in slide-in-from-bottom-2 duration-300"
+              style={{
+                gridTemplateColumns: '2fr 1fr 1fr 1fr',
+                borderBottom: i < units.length - 1 ? '1px solid var(--color-border)' : 'none',
+              }}
+            >
+              <span className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>{u.label}</span>
+              <input
+                type="number"
+                min="1"
+                value={u.qty}
+                onChange={e => updateUnit(u.typeId, 'qty', e.target.value)}
+                className="w-16 rounded-md px-2.5 py-1.5 text-sm text-center outline-none"
+                style={{
+                  backgroundColor: 'var(--color-card)',
+                  border: '1px solid var(--color-border)',
+                  color: 'var(--color-text)',
+                }}
+              />
+              <input
+                type="number"
+                min="1"
+                value={u.m2}
+                onChange={e => updateUnit(u.typeId, 'm2', e.target.value)}
+                className="w-20 rounded-md px-2.5 py-1.5 text-sm text-center outline-none"
+                style={{
+                  backgroundColor: 'var(--color-card)',
+                  border: '1px solid var(--color-border)',
+                  color: 'var(--color-text)',
+                }}
+              />
+              <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                {(u.qty * u.m2).toLocaleString('es-AR')} m²
+              </span>
+            </div>
+          ))}
+          {/* Totals */}
+          <div
+            className="grid gap-4 px-4 py-3"
+            style={{
+              gridTemplateColumns: '2fr 1fr 1fr 1fr',
+              backgroundColor: `${config.primary}10`,
+              borderTop: `1px solid ${config.primary}25`,
+            }}
+          >
+            <span className="text-xs font-bold" style={{ color: config.primary }}>TOTAL</span>
+            <span className="text-sm font-bold" style={{ color: config.primary }}>{totalUnits}</span>
+            <span></span>
+            <span className="text-sm font-bold" style={{ color: config.primary }}>
+              {totalM2.toLocaleString('es-AR')} m²
+            </span>
+          </div>
+        </div>
+      )}
+
+      {units.length === 0 && (
+        <div
+          className="py-10 text-center rounded-xl"
+          style={{ border: '1px dashed var(--color-border)', color: 'var(--color-text-secondary)' }}
+        >
+          <HomeIcon className="h-8 w-8 mx-auto mb-2" />
+          <p className="text-sm">Seleccioná tipologías arriba para definir las unidades</p>
+          <p className="text-xs mt-1 opacity-70">
+            Esto es fundamental para contratos, entregas y comercialización
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Step 4: Estado ─────────────────────────────────────────────────────────
+
+function Step4({ data, setData }: { data: WizardData; setData: (d: WizardData) => void }) {
+  const { config } = useTheme();
+  const stageColors: Record<string, string> = {
+    pre_proyecto: config.primary,
+    proyecto: '#8b5cf6',
+    construccion: config.warning,
+    entrega: config.success,
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h2 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>Estado Actual</h2>
+        <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>¿En qué etapa está el proyecto hoy?</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        {STAGES.map(s => {
+          const c = stageColors[s.id] || config.primary;
+          const isActive = data.currentStage === s.id;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setData({ ...data, currentStage: s.id })}
+              className="flex items-start gap-3 rounded-xl p-4 cursor-pointer text-left transition-all duration-250 active:scale-[0.98]"
+              style={{
+                backgroundColor: isActive ? `${c}15` : 'var(--color-background)',
+                border: `1.5px solid ${isActive ? `${c}50` : 'var(--color-border)'}`,
+                boxShadow: isActive ? `0 0 20px ${c}12` : 'none',
+              }}
+            >
+              <s.icon className="h-6 w-6 flex-shrink-0 mt-0.5" />
+              <div>
+                <div className="text-sm font-semibold" style={{ color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)' }}>
+                  {s.label}
+                </div>
+                <div className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--color-text-secondary)' }}>
+                  {s.desc}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Contextual fields */}
+      {data.currentStage && (
+        <div
+          className="rounded-xl p-5 animate-in fade-in slide-in-from-bottom-2 duration-300"
+          style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)' }}
+        >
+          <h3 className="text-sm font-semibold mb-4 flex items-center gap-1.5" style={{ color: 'var(--color-text)' }}>
+            {(() => { const I = STAGES.find(s => s.id === data.currentStage)?.icon; return I ? <I className="h-4 w-4" /> : null; })()}
+            Datos de {STAGES.find(s => s.id === data.currentStage)?.label}
+          </h3>
+
+          {data.currentStage === 'pre_proyecto' && (
+            <div className="flex flex-col gap-3.5">
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardSelect label="Estudio de Mercado" value={data.estudioMercado}
+                  onChange={v => setData({ ...data, estudioMercado: v })}
+                  options={[
+                    { value: 'pendiente', label: 'Pendiente' },
+                    { value: 'en_curso', label: 'En Curso' },
+                    { value: 'completado', label: 'Completado' },
+                  ]} />
+                <WizardSelect label="Factibilidad Económica" value={data.factibilidad}
+                  onChange={v => setData({ ...data, factibilidad: v })}
+                  options={[
+                    { value: 'pendiente', label: 'Pendiente' },
+                    { value: 'en_curso', label: 'En Curso' },
+                    { value: 'aprobada', label: 'Aprobada' },
+                    { value: 'rechazada', label: 'Rechazada' },
+                  ]} />
+              </div>
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Valor del Terreno (USD)" placeholder="150000" type="number"
+                  value={data.valorTerreno} onChange={v => setData({ ...data, valorTerreno: v })} />
+                <WizardInput label="Consultor / Desarrollador" placeholder="Buscar consultor..."
+                  value={data.consultor} onChange={v => setData({ ...data, consultor: v })} />
+              </div>
+              <WizardTextArea label="Observaciones" placeholder="Notas sobre la evaluación inicial..."
+                value={data.obsPreProy} onChange={v => setData({ ...data, obsPreProy: v })} rows={2} />
+            </div>
+          )}
+
+          {data.currentStage === 'proyecto' && (
+            <div className="flex flex-col gap-3.5">
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Arquitecto" placeholder="Buscar arquitecto..."
+                  value={data.arquitecto} onChange={v => setData({ ...data, arquitecto: v })} />
+                <WizardInput label="Estudio de Arquitectura" placeholder="Buscar estudio..."
+                  value={data.estudio} onChange={v => setData({ ...data, estudio: v })} />
+              </div>
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Fecha Entrega Planos" type="date"
+                  value={data.fechaPlanos} onChange={v => setData({ ...data, fechaPlanos: v })} />
+                <WizardSelect label="Permiso Municipal" value={data.permisoMunicipal}
+                  onChange={v => setData({ ...data, permisoMunicipal: v })}
+                  options={[
+                    { value: 'no_iniciado', label: 'No Iniciado' },
+                    { value: 'en_tramite', label: 'En Trámite' },
+                    { value: 'aprobado', label: 'Aprobado' },
+                  ]} />
+              </div>
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Nº Expediente" placeholder="EXP-2024-XXXX"
+                  value={data.expediente} onChange={v => setData({ ...data, expediente: v })} />
+                <WizardInput label="Costo Proyecto (USD)" placeholder="25000" type="number"
+                  value={data.costoProyecto} onChange={v => setData({ ...data, costoProyecto: v })} />
+              </div>
+            </div>
+          )}
+
+          {data.currentStage === 'construccion' && (
+            <div className="flex flex-col gap-3.5">
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Contratista Principal" placeholder="Buscar contratista..."
+                  value={data.contratista} onChange={v => setData({ ...data, contratista: v })} />
+                <WizardInput label="Director de Obra" placeholder="Buscar director..."
+                  value={data.directorObra} onChange={v => setData({ ...data, directorObra: v })} />
+              </div>
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Inicio de Obra" type="date"
+                  value={data.inicioObra} onChange={v => setData({ ...data, inicioObra: v })} />
+                <WizardInput label="Fin Estimado" type="date"
+                  value={data.finEstimado} onChange={v => setData({ ...data, finEstimado: v })} />
+              </div>
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Presupuesto (USD)" placeholder="500000" type="number"
+                  value={data.presupuesto} onChange={v => setData({ ...data, presupuesto: v })} />
+                <WizardSelect label="Etapa de Obra Actual" value={data.etapaObra}
+                  onChange={v => setData({ ...data, etapaObra: v })}
+                  options={[
+                    { value: 'excavacion', label: 'Excavación' },
+                    { value: 'fundaciones', label: 'Fundaciones' },
+                    { value: 'estructura', label: 'Estructura' },
+                    { value: 'mamposteria', label: 'Mampostería' },
+                    { value: 'instalaciones', label: 'Instalaciones' },
+                    { value: 'terminaciones', label: 'Terminaciones' },
+                  ]} />
+              </div>
+            </div>
+          )}
+
+          {data.currentStage === 'entrega' && (
+            <div className="flex flex-col gap-3.5">
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Fecha Habilitación" type="date"
+                  value={data.fechaHab} onChange={v => setData({ ...data, fechaHab: v })} />
+                <WizardSelect label="Estado Habilitación" value={data.estadoHab}
+                  onChange={v => setData({ ...data, estadoHab: v })}
+                  options={[
+                    { value: 'en_tramite', label: 'En Trámite' },
+                    { value: 'aprobada', label: 'Aprobada' },
+                  ]} />
+              </div>
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Escribano" placeholder="Buscar escribano..."
+                  value={data.escribano} onChange={v => setData({ ...data, escribano: v })} />
+                <WizardInput label="Nº Registro" placeholder="Registro notarial"
+                  value={data.nroRegistro} onChange={v => setData({ ...data, nroRegistro: v })} />
+              </div>
+              <div className="grid grid-cols-2 gap-3.5">
+                <WizardInput label="Inicio Entregas" type="date"
+                  value={data.inicioEntregas} onChange={v => setData({ ...data, inicioEntregas: v })} />
+                <WizardInput label="Fin Entregas Est." type="date"
+                  value={data.finEntregas} onChange={v => setData({ ...data, finEntregas: v })} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Step 5: Resumen ────────────────────────────────────────────────────────
+
+function Step5({ data, goToStep }: { data: WizardData; goToStep: (s: number) => void }) {
+  const { config } = useTheme();
+  const totalUnits = data.units?.reduce((sum, u) => sum + u.qty, 0) || 0;
+  const totalM2 = data.units?.reduce((sum, u) => sum + (u.qty * u.m2), 0) || 0;
+  const stage = STAGES.find(s => s.id === data.currentStage);
+
+  const Section = ({ title, icon, children, editStep }: {
+    title: string; icon: React.ReactNode; children: React.ReactNode; editStep: number;
+  }) => (
+    <div className="rounded-lg p-4 mb-2.5" style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)' }}>
+      <div className="flex justify-between items-center mb-2.5">
+        <span className="text-xs font-semibold flex items-center gap-1" style={{ color: 'var(--color-text-secondary)' }}>{icon} {title}</span>
+        <button
+          type="button"
+          onClick={() => goToStep(editStep)}
+          className="text-[11px] cursor-pointer hover:underline"
+          style={{ color: config.primary }}
+        >
+          Editar (Paso {editStep + 1})
+        </button>
+      </div>
+      {children}
+    </div>
+  );
+
+  const Field = ({ label, value, warn }: { label: string; value?: string | number | null; warn?: boolean }) => (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
+      <span className="text-sm font-medium" style={{
+        color: value ? 'var(--color-text)' : warn ? config.warning : 'var(--color-text-secondary)',
+      }}>
+        {value || (warn ? <span className="flex items-center gap-1"><ExclamationTriangleIcon className="h-3.5 w-3.5" /> No completado</span> : '—')}
+      </span>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h2 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>Resumen del Proyecto</h2>
+        <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>Revisá la información antes de crear</p>
+      </div>
+
+      {/* Hero card */}
+      <div
+        className="rounded-xl p-5 text-center"
+        style={{
+          background: `linear-gradient(135deg, ${config.primary}12, ${config.primary}08)`,
+          border: `1px solid ${config.primary}25`,
+        }}
+      >
+        <div className="mb-2 flex justify-center">
+          {(() => { const I = PROJECT_TYPES.find(t => t.value === data.type)?.icon || WrenchScrewdriverIcon; return <I className="h-10 w-10" style={{ color: config.primary }} />; })()}
+        </div>
+        <h3 className="text-xl font-bold" style={{ color: 'var(--color-text)' }}>
+          {data.name || 'Sin nombre'}
+        </h3>
+        <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{data.code || 'Sin código'}</span>
+        <div className="flex justify-center gap-6 mt-4 pt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
+          <Field label="Tipo" value={PROJECT_TYPES.find(t => t.value === data.type)?.label} />
+          <Field label="Etapa" value={stage?.label} warn />
+          <Field label="Unidades" value={totalUnits > 0 ? totalUnits : null} warn />
+          <Field label="m² Totales" value={totalM2 > 0 ? totalM2.toLocaleString('es-AR') : null} />
+        </div>
+      </div>
+
+      <Section title="Ubicación" icon={<MapPinIcon className="h-4 w-4" />} editStep={1}>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Provincia" value={data.province} warn />
+          <Field label="Localidad" value={data.localidad || data.partido} />
+          <Field label="Dirección" value={data.address} />
+        </div>
+        {(data.fot || data.fos || data.alturaMax) && (
+          <div className="grid grid-cols-3 gap-3 mt-3">
+            <Field label="FOT" value={data.fot} />
+            <Field label="FOS" value={data.fos} />
+            <Field label="Altura Máx." value={data.alturaMax ? `${data.alturaMax} m` : null} />
+          </div>
+        )}
+      </Section>
+
+      <Section title="Unidades" icon={<HomeIcon className="h-4 w-4" />} editStep={2}>
+        {totalUnits > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {data.units?.filter(u => u.qty > 0).map(u => (
+              <span
+                key={u.typeId}
+                className="rounded-full px-3 py-1 text-xs"
+                style={{
+                  backgroundColor: `${config.primary}15`,
+                  border: `1px solid ${config.primary}30`,
+                  color: config.primary,
+                }}
+              >
+                {u.qty}× {u.label} ({u.m2} m²)
+              </span>
+            ))}
+          </div>
+        ) : (
+          <span className="text-xs flex items-center gap-1" style={{ color: config.warning }}><ExclamationTriangleIcon className="h-3.5 w-3.5" /> No se definieron unidades</span>
+        )}
+      </Section>
+
+      {data.currentStage && (
+        <Section title={`Estado: ${stage?.label}`} icon={(() => { const I = stage?.icon || ArrowPathIcon; return <I className="h-4 w-4" />; })()} editStep={3}>
+          <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            Los datos de esta etapa se pueden completar y editar desde el detalle del proyecto.
+          </span>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+// ─── Main Wizard ────────────────────────────────────────────────────────────
+
+export default function ProjectWizard({ isOpen, onClose, onSubmit }: ProjectWizardProps) {
+  const [step, setStep] = useState(0);
+  const [data, setData] = useState<WizardData>(initialData);
+  const [saving, setSaving] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const { config } = useTheme();
+
+  // Reset when wizard opens
   useEffect(() => {
     if (isOpen) {
-      setFormData(initialFormData);
-      setCurrentStep(1);
-      setAiSuggestion('');
-      fetchMunicipios();
-      fetchProvincias();
+      setData(initialData);
+      setStep(0);
     }
   }, [isOpen]);
 
-  // Fetch provincias from GeoRef API
-  const fetchProvincias = async () => {
-    setGeoLoading(prev => ({ ...prev, provincias: true }));
-    try {
-      const data = await georefAPI.getProvincias();
-      setProvincias(data);
-    } catch (error) {
-      console.error('Error fetching provincias:', error);
-    } finally {
-      setGeoLoading(prev => ({ ...prev, provincias: false }));
-    }
+  // Scroll to top on step change
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
+
+  const canNext = () => {
+    if (step === 0) return !!data.name && !!data.type;
+    return true;
   };
 
-  // Check if selected province is CABA
-  const isCABA = formData.provincia?.toLowerCase().includes('ciudad') ||
-                 formData.provincia?.toLowerCase().includes('buenos aires') &&
-                 formData.provincia?.toLowerCase().includes('autónoma');
-
-  // Fetch departamentos/barrios when provincia changes
-  useEffect(() => {
-    if (formData.provincia) {
-      const fetchData = async () => {
-        setGeoLoading(prev => ({ ...prev, departamentos: true }));
-        try {
-          // For CABA, fetch localidades (barrios) directly instead of departamentos
-          if (formData.provincia.toLowerCase().includes('ciudad autónoma')) {
-            const data = await georefAPI.getLocalidades({ provinciaId: formData.provincia, max: 50 });
-            // Convert localidades to departamentos format for consistent display
-            setDepartamentos(data.map(l => ({ id: l.id, nombre: l.nombre, provincia: { id: '', nombre: formData.provincia } })));
-          } else {
-            const data = await georefAPI.getDepartamentos(formData.provincia);
-            setDepartamentos(data);
-          }
-        } catch (error) {
-          console.error('Error fetching departamentos:', error);
-          setDepartamentos([]);
-        } finally {
-          setGeoLoading(prev => ({ ...prev, departamentos: false }));
-        }
-      };
-      fetchData();
-    } else {
-      setDepartamentos([]);
-      setLocalidades([]);
-    }
-  }, [formData.provincia]);
-
-  // Fetch localidades when city (departamento) changes - skip for CABA since barrios are already in departamentos
-  useEffect(() => {
-    // Skip for CABA - barrios are already loaded in departamentos field
-    if (formData.provincia?.toLowerCase().includes('ciudad autónoma')) {
-      setLocalidades([]);
-      return;
-    }
-
-    if (formData.city && formData.provincia) {
-      const fetchLocalidadesData = async () => {
-        setGeoLoading(prev => ({ ...prev, localidades: true }));
-        try {
-          // Find the departamento ID from the selected city name
-          const depto = departamentos.find(d => d.nombre === formData.city);
-          if (depto) {
-            const data = await georefAPI.getLocalidades({
-              provinciaId: formData.provincia,
-              departamentoId: depto.id
-            });
-            setLocalidades(data);
-          }
-        } catch (error) {
-          console.error('Error fetching localidades:', error);
-          setLocalidades([]);
-        } finally {
-          setGeoLoading(prev => ({ ...prev, localidades: false }));
-        }
-      };
-      fetchLocalidadesData();
-    } else {
-      setLocalidades([]);
-    }
-  }, [formData.city, formData.provincia, departamentos]);
-
-  // Fetch zonificaciones when municipio changes
-  useEffect(() => {
-    if (formData.municipio_id) {
-      fetchZonificaciones(formData.municipio_id);
-    } else {
-      setZonificaciones([]);
-      setSelectedZonificacion(null);
-    }
-  }, [formData.municipio_id]);
-
-  // Update selected zonificacion details
-  useEffect(() => {
-    if (formData.zonificacion_id) {
-      const zon = zonificaciones.find(z => z.id === formData.zonificacion_id);
-      setSelectedZonificacion(zon || null);
-    } else {
-      setSelectedZonificacion(null);
-    }
-  }, [formData.zonificacion_id, zonificaciones]);
-
-  // AI suggestion based on current step and data
-  const generateAiSuggestion = useCallback(async () => {
-    const contextKey = `${currentStep}-${formData.name}-${formData.city}-${formData.total_units}-${formData.description}`;
-    if (contextKey === lastAiContext) return;
-    if (!formData.name || formData.name.length < 3) {
-      setAiSuggestion('');
-      return;
-    }
-
-    setAiLoading(true);
-    setLastAiContext(contextKey);
-
-    try {
-      let context = '';
-      let question = '';
-
-      switch (currentStep) {
-        case 1:
-          context = `Proyecto inmobiliario llamado "${formData.name}"${formData.description ? `. Descripción actual: ${formData.description}` : ' sin descripción aún'}`;
-          question = 'En máximo 2 oraciones, sugiere cómo mejorar o completar la descripción de este proyecto para hacerlo atractivo.';
-          break;
-        case 2:
-          context = `Proyecto "${formData.name}" ubicado en ${formData.city || 'ciudad no definida'}${formData.address ? `, dirección: ${formData.address}` : ''}`;
-          question = 'En máximo 2 oraciones, menciona qué aspectos de esta ubicación podrían ser atractivos para compradores.';
-          break;
-        case 3:
-          context = `Proyecto "${formData.name}" con ${formData.total_units} unidades planificadas`;
-          question = 'En máximo 2 oraciones, sugiere amenities o características ideales para un proyecto de este tamaño.';
-          break;
-        case 4:
-          context = `Proyecto "${formData.name}" en ${formData.city || 'ubicación pendiente'} con ${formData.total_units} unidades`;
-          question = 'En máximo 2 oraciones, indica los próximos pasos recomendados después de crear este proyecto.';
-          break;
-      }
-
-      if (context && question) {
-        const response = await aiAPI.chat(question, context);
-        console.log('AI Response:', response.data); // Debug
-        // API returns { success: true, data: { answer: "..." } }
-        if (response.data?.success && response.data?.data?.answer) {
-          setAiSuggestion(response.data.data.answer);
-        } else if (response.data?.error) {
-          console.error('AI Error:', response.data.error);
-          setAiSuggestion('');
-        } else {
-          setAiSuggestion('');
-        }
-      }
-    } catch (error) {
-      console.error('Error getting AI suggestion:', error);
-      setAiSuggestion('');
-    } finally {
-      setAiLoading(false);
-    }
-  }, [currentStep, formData.name, formData.city, formData.total_units, formData.description, lastAiContext]);
-
-  // Debounced AI suggestion
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (formData.name) {
-        generateAiSuggestion();
-      }
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [currentStep, formData.name, formData.city, formData.total_units, generateAiSuggestion]);
-
-  const fetchMunicipios = async () => {
-    try {
-      let response = await zonificacionAPI.listMunicipios();
-      if (response.data.length === 0) {
-        await zonificacionAPI.initDefaults();
-        response = await zonificacionAPI.listMunicipios();
-      }
-      setMunicipios(response.data);
-      if (response.data.length > 0 && !formData.municipio_id) {
-        setFormData(prev => ({ ...prev, municipio_id: response.data[0].id }));
-      }
-    } catch (error) {
-      console.error('Error fetching municipios:', error);
-    }
-  };
-
-  const fetchZonificaciones = async (municipioId: number) => {
-    try {
-      const response = await zonificacionAPI.list({ municipio_id: municipioId });
-      setZonificaciones(response.data);
-      if (response.data.length > 0) {
-        setFormData(prev => ({ ...prev, zonificacion_id: response.data[0].id }));
-      }
-    } catch (error) {
-      console.error('Error fetching zonificaciones:', error);
-    }
-  };
-
-  const handleNext = () => {
-    if (currentStep < STEPS.length) {
-      setCurrentStep(currentStep + 1);
-    }
-  };
-
-  const handleBack = () => {
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
-
+  // Build the payload matching the backend's expected format
   const handleSubmit = async () => {
     setSaving(true);
     try {
-      await onSubmit(formData);
+      const totalUnits = data.units?.reduce((sum, u) => sum + u.qty, 0) || 1;
+
+      // Build stages data from flat fields
+      const stageData: Record<string, any> = {};
+      if (data.currentStage) {
+        const stageMap: Record<string, Record<string, string>> = {
+          pre_proyecto: {
+            estudio_mercado: data.estudioMercado,
+            factibilidad: data.factibilidad,
+            valor_terreno: data.valorTerreno,
+            consultor: data.consultor,
+            notas: data.obsPreProy,
+          },
+          proyecto: {
+            arquitecto: data.arquitecto,
+            estudio: data.estudio,
+            fecha_planos: data.fechaPlanos,
+            permiso_municipal: data.permisoMunicipal,
+            expediente: data.expediente,
+            costo_proyecto: data.costoProyecto,
+          },
+          construccion: {
+            contratista: data.contratista,
+            director_obra: data.directorObra,
+            fecha_inicio: data.inicioObra,
+            fecha_fin_est: data.finEstimado,
+            presupuesto_obra: data.presupuesto,
+            etapa_actual: data.etapaObra,
+          },
+          entrega: {
+            fecha_habilitacion: data.fechaHab,
+            estado_habilitacion: data.estadoHab,
+            escribano: data.escribano,
+            registro: data.nroRegistro,
+            fecha_inicio_entregas: data.inicioEntregas,
+            fecha_fin_entregas: data.finEntregas,
+          },
+        };
+        stageData[data.currentStage] = stageMap[data.currentStage] || {};
+      }
+
+      const payload = {
+        name: data.name,
+        code: data.code,
+        description: data.description,
+        project_type: data.type,
+        provincia: data.province,
+        city: data.partido || data.localidad,
+        barrio: data.localidad || data.partido,
+        address: data.address,
+        total_units: totalUnits,
+        status: data.currentStage || 'pre_proyecto',
+        municipio_id: data.municipio_id,
+        zonificacion_id: data.zonificacion_id,
+        land_area: data.superfTerr ? parseFloat(data.superfTerr) : undefined,
+        construction_area: data.superfConst ? parseFloat(data.superfConst) : undefined,
+        // Extended data
+        stages: stageData,
+        units_config: data.units?.map(u => ({
+          type: u.typeId,
+          label: u.label,
+          quantity: u.qty,
+          area_m2: u.m2,
+        })),
+      };
+
+      await onSubmit(payload);
       toast.success('Proyecto creado exitosamente');
       onClose();
     } catch (error: any) {
@@ -436,941 +1209,127 @@ export default function ProjectWizard({ isOpen, onClose, onSubmit }: ProjectWiza
     }
   };
 
-  const handleInputChange = (field: keyof ProjectFormData, value: any) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-  };
-
-  // Handle stage-specific field changes
-  const handleStageChange = (stageKey: string, field: string, value: string) => {
-    setFormData(prev => ({
-      ...prev,
-      stages: {
-        ...prev.stages,
-        [stageKey]: {
-          ...prev.stages[stageKey],
-          [field]: value
-        }
-      }
-    }));
-  };
-
-  // Handle file upload for stages
-  const handleStageFileAdd = (stageKey: string, files: FileList | null) => {
-    if (!files) return;
-    const currentFiles = (formData.stages[stageKey]?.files as File[]) || [];
-    const newFiles = Array.from(files);
-    setFormData(prev => ({
-      ...prev,
-      stages: {
-        ...prev.stages,
-        [stageKey]: {
-          ...prev.stages[stageKey],
-          files: [...currentFiles, ...newFiles]
-        }
-      }
-    }));
-  };
-
-  // Remove file from stage
-  const handleStageFileRemove = (stageKey: string, index: number) => {
-    const currentFiles = (formData.stages[stageKey]?.files as File[]) || [];
-    setFormData(prev => ({
-      ...prev,
-      stages: {
-        ...prev.stages,
-        [stageKey]: {
-          ...prev.stages[stageKey],
-          files: currentFiles.filter((_, i) => i !== index)
-        }
-      }
-    }));
-  };
-
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-      />
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-      {/* Wizard Container - Centrado y responsivo */}
+      {/* Wizard Container */}
       <div
-        className="relative w-full max-w-5xl h-[95vh] sm:h-[90vh] max-h-[700px] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
-        style={{ backgroundColor: 'var(--color-card)' }}
+        className="relative w-full max-w-5xl rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+        style={{
+          backgroundColor: 'var(--color-card)',
+          height: 'min(90vh, 740px)',
+        }}
       >
-          {/* Header - Compacto */}
-          <div className="flex items-center justify-between px-4 py-2 border-b" style={{ borderColor: 'var(--color-border)' }}>
-            <div className="flex items-center gap-2">
-              <div
-                className="p-1.5 rounded-lg"
-                style={{ backgroundColor: 'var(--color-primary)' }}
-              >
-                <BuildingOffice2Icon className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold" style={{ color: 'var(--color-text)' }}>
-                  Nuevo Proyecto
-                </h2>
-                <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                  Paso {currentStep} de {STEPS.length}
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            >
-              <XMarkIcon className="h-5 w-5" style={{ color: 'var(--color-text-secondary)' }} />
-            </button>
-          </div>
-
-          {/* Progress Steps - Compacto */}
-          <div className="px-4 py-2 border-b" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-background)' }}>
-            <div className="flex items-center justify-between max-w-xl mx-auto">
-              {STEPS.map((step, index) => {
-                const StepIcon = step.icon;
-                const isCompleted = currentStep > step.id;
-                const isCurrent = currentStep === step.id;
-
-                return (
-                  <div key={step.id} className="flex items-center">
-                    <button
-                      onClick={() => setCurrentStep(step.id)}
-                      className={`flex flex-col items-center transition-all duration-300 ${
-                        isCurrent ? 'scale-105' : ''
-                      }`}
-                    >
-                      <div
-                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-300 ${
-                          isCompleted
-                            ? 'bg-green-500 text-white'
-                            : isCurrent
-                              ? 'ring-2 ring-opacity-30'
-                              : ''
-                        }`}
-                        style={{
-                          backgroundColor: isCompleted ? undefined : isCurrent ? 'var(--color-primary)' : 'var(--color-card)',
-                          color: isCompleted || isCurrent ? 'white' : 'var(--color-text-secondary)',
-                          ringColor: isCurrent ? 'var(--color-primary)' : undefined,
-                          border: !isCompleted && !isCurrent ? '2px solid var(--color-border)' : undefined,
-                        }}
-                      >
-                        {isCompleted ? (
-                          <CheckIcon className="h-4 w-4" />
-                        ) : (
-                          <StepIcon className="h-4 w-4" />
-                        )}
-                      </div>
-                      <span
-                        className={`mt-1 text-[10px] font-medium hidden sm:block ${isCurrent ? 'font-bold' : ''}`}
-                        style={{ color: isCurrent ? 'var(--color-primary)' : 'var(--color-text-secondary)' }}
-                      >
-                        {step.name}
-                      </span>
-                    </button>
-                    {index < STEPS.length - 1 && (
-                      <div
-                        className={`w-10 md:w-16 h-0.5 mx-1.5 rounded-full transition-all duration-300`}
-                        style={{
-                          backgroundColor: currentStep > step.id ? 'var(--color-primary)' : 'var(--color-border)'
-                        }}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Content Area */}
-          <div className="flex-1 overflow-hidden flex">
-            {/* Step 3: Left Sidebar for Stage Navigation - Compacto */}
-            {currentStep === 3 && (
-              <div
-                className="w-40 lg:w-44 flex-shrink-0 border-r overflow-y-auto"
-                style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-background)' }}
-              >
-                <div className="p-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider mb-2 px-2" style={{ color: 'var(--color-text-secondary)' }}>
-                    Etapas
-                  </p>
-                  <nav className="space-y-0.5">
-                    {Object.entries(STAGE_DEFINITIONS).map(([key, stage]) => {
-                      const isActive = activeStageTab === key;
-                      const stageKeys = Object.keys(STAGE_DEFINITIONS);
-                      const currentIndex = stageKeys.indexOf(formData.status);
-                      const thisIndex = stageKeys.indexOf(key);
-                      const isPast = thisIndex < currentIndex;
-                      const isCurrent = formData.status === key;
-
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => {
-                            setActiveStageTab(key);
-                            handleInputChange('status', key);
-                          }}
-                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left transition-all duration-200 ${
-                            isActive ? 'shadow-sm' : 'hover:bg-opacity-50'
-                          }`}
-                          style={{
-                            backgroundColor: isActive ? 'var(--color-card)' : 'transparent',
-                            borderLeft: isActive ? '2px solid var(--color-primary)' : '2px solid transparent',
-                          }}
-                        >
-                          <div
-                            className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 transition-all ${
-                              isPast ? 'bg-green-500' : isCurrent ? '' : ''
-                            }`}
-                            style={{
-                              backgroundColor: isPast ? undefined : isActive ? 'var(--color-primary)' : 'var(--color-sidebar-hover)',
-                            }}
-                          >
-                            {isPast ? (
-                              <CheckIcon className="h-3 w-3 text-white" />
-                            ) : (
-                              <span className="text-xs">{stage.icon}</span>
-                            )}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p
-                              className={`text-xs truncate ${isActive ? 'font-semibold' : 'font-medium'}`}
-                              style={{ color: isActive ? 'var(--color-primary)' : 'var(--color-text)' }}
-                            >
-                              {stage.name}
-                            </p>
-                            {isCurrent && (
-                              <p className="text-[9px] text-green-500 font-medium">
-                                Actual
-                              </p>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </nav>
-                </div>
-              </div>
-            )}
-
-            {/* Form Section */}
-            <div className="flex-1 overflow-y-auto p-3">
-              <div className={currentStep === 3 ? 'w-full' : 'max-w-lg mx-auto'}>
-                {/* Step 1: Basic Info */}
-                {currentStep === 1 && (
-                  <div className="space-y-6 animate-fadeIn">
-                    <div>
-                      <h3 className="text-lg font-semibold mb-1" style={{ color: 'var(--color-text)' }}>
-                        Información Básica
-                      </h3>
-                      <p className="text-sm mb-6" style={{ color: 'var(--color-text-secondary)' }}>
-                        Comienza definiendo el nombre y código de tu proyecto
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium mb-2" style={{ color: 'var(--color-text)' }}>
-                        Código del Proyecto
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.code}
-                        onChange={(e) => handleInputChange('code', e.target.value)}
-                        placeholder="Ej: PROJ-001"
-                        className="w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-all duration-200"
-                        style={{
-                          backgroundColor: 'var(--color-background)',
-                          borderColor: 'var(--color-border)',
-                          color: 'var(--color-text)'
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium mb-2" style={{ color: 'var(--color-text)' }}>
-                        Nombre del Proyecto *
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.name}
-                        onChange={(e) => handleInputChange('name', e.target.value)}
-                        placeholder="Ej: Torre Mirador"
-                        className="w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-all duration-200 text-lg"
-                        style={{
-                          backgroundColor: 'var(--color-background)',
-                          borderColor: formData.name ? 'var(--color-primary)' : 'var(--color-border)',
-                          color: 'var(--color-text)'
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium mb-2" style={{ color: 'var(--color-text)' }}>
-                        Descripción
-                      </label>
-                      <textarea
-                        value={formData.description}
-                        onChange={(e) => handleInputChange('description', e.target.value)}
-                        placeholder="Describe tu proyecto: características, amenities, público objetivo..."
-                        rows={4}
-                        className="w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-all duration-200 resize-none"
-                        style={{
-                          backgroundColor: 'var(--color-background)',
-                          borderColor: 'var(--color-border)',
-                          color: 'var(--color-text)'
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Step 2: Location */}
-                {currentStep === 2 && (
-                  <div className="space-y-6 animate-fadeIn">
-                    <div>
-                      <h3 className="text-lg font-semibold mb-1" style={{ color: 'var(--color-text)' }}>
-                        Ubicación del Proyecto
-                      </h3>
-                      <p className="text-sm mb-6" style={{ color: 'var(--color-text-secondary)' }}>
-                        Define la ubicación y zonificación del terreno
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <Autocomplete
-                        label="Provincia"
-                        value={formData.provincia}
-                        onChange={(value) => {
-                          handleInputChange('provincia', value);
-                          // Clear city and barrio when province changes
-                          if (value !== formData.provincia) {
-                            handleInputChange('city', '');
-                            handleInputChange('barrio', '');
-                          }
-                        }}
-                        options={provincias.map(p => p.nombre)}
-                        placeholder={geoLoading.provincias ? 'Cargando...' : 'Ej: Buenos Aires'}
-                        loading={geoLoading.provincias}
-                      />
-                      <Autocomplete
-                        label={formData.provincia?.toLowerCase().includes('ciudad autónoma') ? 'Barrio' : 'Partido / Departamento'}
-                        value={formData.city}
-                        onChange={(value) => {
-                          handleInputChange('city', value);
-                          // Clear barrio when city changes
-                          if (value !== formData.city) {
-                            handleInputChange('barrio', '');
-                          }
-                        }}
-                        options={departamentos.map(d => d.nombre)}
-                        placeholder={geoLoading.departamentos ? 'Cargando...' : formData.provincia ? (formData.provincia.toLowerCase().includes('ciudad autónoma') ? 'Selecciona barrio' : 'Selecciona partido') : 'Primero selecciona provincia'}
-                        disabled={!formData.provincia}
-                        loading={geoLoading.departamentos}
-                      />
-                    </div>
-
-                    <div className={`grid gap-4 ${formData.provincia?.toLowerCase().includes('ciudad autónoma') ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                      {/* Hide Localidad field for CABA since barrios are already shown above */}
-                      {!formData.provincia?.toLowerCase().includes('ciudad autónoma') && (
-                        <Autocomplete
-                          label="Localidad"
-                          value={formData.barrio}
-                          onChange={(value) => handleInputChange('barrio', value)}
-                          options={localidades.map(l => l.nombre)}
-                          placeholder={geoLoading.localidades ? 'Cargando...' : formData.city ? 'Selecciona localidad' : 'Primero selecciona partido'}
-                          disabled={!formData.city}
-                          loading={geoLoading.localidades}
-                        />
-                      )}
-                      <Autocomplete
-                        label="Dirección"
-                        value={formData.address}
-                        onChange={(value) => handleInputChange('address', value)}
-                        fetchOptions={async (query) => {
-                          if (query.length < 3) return [];
-                          const results = await georefAPI.buscarDirecciones(
-                            query,
-                            formData.provincia || undefined,
-                            formData.city || undefined
-                          );
-                          return results.map(r => r.nomenclatura);
-                        }}
-                        placeholder="Ej: Av. Libertador 1234"
-                        debounceMs={400}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium mb-2" style={{ color: 'var(--color-text)' }}>
-                        Municipio
-                      </label>
-                      <select
-                        value={formData.municipio_id || ''}
-                        onChange={(e) => handleInputChange('municipio_id', e.target.value ? Number(e.target.value) : undefined)}
-                        className="w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-all"
-                        style={{
-                          backgroundColor: 'var(--color-background)',
-                          borderColor: 'var(--color-border)',
-                          color: 'var(--color-text)'
-                        }}
-                      >
-                        <option value="">Seleccionar municipio</option>
-                        {municipios.map(m => (
-                          <option key={m.id} value={m.id}>{m.nombre} - {m.provincia}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium mb-2" style={{ color: 'var(--color-text)' }}>
-                        Zonificación
-                      </label>
-                      <select
-                        value={formData.zonificacion_id || ''}
-                        onChange={(e) => handleInputChange('zonificacion_id', e.target.value ? Number(e.target.value) : undefined)}
-                        className="w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-all"
-                        style={{
-                          backgroundColor: 'var(--color-background)',
-                          borderColor: 'var(--color-border)',
-                          color: 'var(--color-text)'
-                        }}
-                        disabled={!formData.municipio_id}
-                      >
-                        <option value="">Seleccionar zonificación</option>
-                        {zonificaciones.map(z => (
-                          <option key={z.id} value={z.id}>{z.codigo} - {z.nombre}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Zonificacion Details Card */}
-                    {selectedZonificacion && (
-                      <div
-                        className="p-4 rounded-xl border-2 animate-fadeIn"
-                        style={{ borderColor: 'var(--color-primary)', backgroundColor: 'var(--color-sidebar-hover)' }}
-                      >
-                        <div className="flex items-center gap-2 mb-3">
-                          <CubeIcon className="h-5 w-5" style={{ color: 'var(--color-primary)' }} />
-                          <span className="font-medium" style={{ color: 'var(--color-text)' }}>
-                            Parámetros Urbanísticos
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-4 text-sm">
-                          <div>
-                            <span style={{ color: 'var(--color-text-secondary)' }}>FOT:</span>
-                            <span className="ml-2 font-semibold" style={{ color: 'var(--color-text)' }}>
-                              {selectedZonificacion.fot || '-'}
-                            </span>
-                          </div>
-                          <div>
-                            <span style={{ color: 'var(--color-text-secondary)' }}>FOS:</span>
-                            <span className="ml-2 font-semibold" style={{ color: 'var(--color-text)' }}>
-                              {selectedZonificacion.fos || '-'}
-                            </span>
-                          </div>
-                          <div>
-                            <span style={{ color: 'var(--color-text-secondary)' }}>Altura:</span>
-                            <span className="ml-2 font-semibold" style={{ color: 'var(--color-text)' }}>
-                              {selectedZonificacion.altura_maxima || '-'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-sm font-medium mb-2" style={{ color: 'var(--color-text)' }}>
-                        Ubicación del Terreno (opcional)
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.land_location}
-                        onChange={(e) => handleInputChange('land_location', e.target.value)}
-                        placeholder="Detalles adicionales de ubicación..."
-                        className="w-full px-4 py-3 rounded-xl border-2 focus:outline-none transition-all"
-                        style={{
-                          backgroundColor: 'var(--color-background)',
-                          borderColor: 'var(--color-border)',
-                          color: 'var(--color-text)'
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Step 3: Details with Stage Content - Full Width - Compacto */}
-                {currentStep === 3 && (
-                  <div className="animate-fadeIn w-full flex flex-col h-full">
-                    {/* Sticky Header - Compacto */}
-                    <div
-                      className="sticky top-0 z-10 pb-2 -mx-3 px-3 pt-0"
-                      style={{ backgroundColor: 'var(--color-card)' }}
-                    >
-                      {/* Dynamic header based on active stage */}
-                      <div className="flex items-center gap-2 mb-2">
-                        <div
-                          className="w-7 h-7 rounded-lg flex items-center justify-center"
-                          style={{ backgroundColor: 'var(--color-primary)' }}
-                        >
-                          <span className="text-sm">{STAGE_DEFINITIONS[activeStageTab]?.icon}</span>
-                        </div>
-                        <div className="flex-1">
-                          <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-                            {STAGE_DEFINITIONS[activeStageTab]?.name}
-                          </h3>
-                          <p className="text-[10px]" style={{ color: 'var(--color-text-secondary)' }}>
-                            {STAGE_DEFINITIONS[activeStageTab]?.description}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Units - Más Compacto */}
-                      <div className="flex items-center gap-2">
-                        <label className="text-xs font-medium whitespace-nowrap" style={{ color: 'var(--color-text)' }}>
-                          Unidades:
-                        </label>
-                        <input
-                          type="range"
-                          min="1"
-                          max="200"
-                          value={formData.total_units}
-                          onChange={(e) => handleInputChange('total_units', Number(e.target.value))}
-                          className="flex-1 h-1.5 rounded-lg appearance-none cursor-pointer"
-                          style={{ accentColor: 'var(--color-primary)' }}
-                        />
-                        <input
-                          type="number"
-                          min="1"
-                          value={formData.total_units}
-                          onChange={(e) => handleInputChange('total_units', Math.max(1, Number(e.target.value)))}
-                          className="w-14 px-1.5 py-0.5 rounded border text-center font-bold text-xs"
-                          style={{
-                            backgroundColor: 'var(--color-background)',
-                            borderColor: 'var(--color-primary)',
-                            color: 'var(--color-text)'
-                          }}
-                        />
-                      </div>
-
-                      {/* Bottom border */}
-                      <div
-                        className="absolute bottom-0 left-0 right-0 h-px"
-                        style={{ backgroundColor: 'var(--color-border)' }}
-                      />
-                    </div>
-
-                    {/* Stage Content */}
-                    <div
-                      className="rounded-lg border w-full mt-2"
-                      style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-background)' }}
-                    >
-                      <div className="p-2 w-full">
-                        {Object.entries(STAGE_DEFINITIONS).map(([key, stage]) => {
-                          if (activeStageTab !== key) return null;
-                          const stageData = formData.stages[key] || {};
-                          const stageFiles = (stageData.files as File[]) || [];
-
-                          return (
-                            <div key={key} className="space-y-2 animate-fadeIn w-full">
-                              {/* Dynamic Form Fields based on stage definition */}
-                              <div className="grid grid-cols-2 gap-2 w-full">
-                                {stage.fields.map((field) => {
-                                  const colSpanClass = field.colSpan === 2 ? 'col-span-2' : '';
-                                  const fieldValue = (stageData[field.key] as string) || '';
-
-                                  if (field.type === 'select') {
-                                    return (
-                                      <div key={field.key} className={colSpanClass}>
-                                        <label className="block text-xs mb-1" style={{ color: 'var(--color-text-secondary)' }}>
-                                          {field.label}
-                                        </label>
-                                        <select
-                                          value={fieldValue}
-                                          onChange={(e) => handleStageChange(key, field.key, e.target.value)}
-                                          className="w-full px-2 py-1.5 rounded-lg border text-sm"
-                                          style={{
-                                            backgroundColor: 'var(--color-card)',
-                                            borderColor: 'var(--color-border)',
-                                            color: 'var(--color-text)'
-                                          }}
-                                        >
-                                          <option value="">Seleccionar...</option>
-                                          {field.options?.map(opt => (
-                                            <option key={opt} value={opt}>{opt}</option>
-                                          ))}
-                                        </select>
-                                      </div>
-                                    );
-                                  }
-
-                                  if (field.type === 'textarea') {
-                                    return (
-                                      <div key={field.key} className={colSpanClass}>
-                                        <label className="block text-xs mb-1" style={{ color: 'var(--color-text-secondary)' }}>
-                                          {field.label}
-                                        </label>
-                                        <textarea
-                                          value={fieldValue}
-                                          onChange={(e) => handleStageChange(key, field.key, e.target.value)}
-                                          placeholder={field.placeholder}
-                                          rows={2}
-                                          className="w-full px-2 py-1.5 rounded-lg border text-sm resize-none"
-                                          style={{
-                                            backgroundColor: 'var(--color-card)',
-                                            borderColor: 'var(--color-border)',
-                                            color: 'var(--color-text)'
-                                          }}
-                                        />
-                                      </div>
-                                    );
-                                  }
-
-                                  // Provider autocomplete
-                                  if (field.type === 'provider') {
-                                    return (
-                                      <div key={field.key} className={colSpanClass}>
-                                        <Autocomplete
-                                          label={field.label}
-                                          value={fieldValue}
-                                          onChange={(value) => handleStageChange(key, field.key, value)}
-                                          fetchOptions={async (query) => {
-                                            if (query.length < 2) return [];
-                                            try {
-                                              const params: any = { search: query };
-                                              if (field.providerType) {
-                                                params.provider_type = field.providerType;
-                                              }
-                                              const response = await providersAPI.list(params);
-                                              return response.data.map((p: any) =>
-                                                p.company_name ? `${p.name} - ${p.company_name}` : p.name
-                                              );
-                                            } catch (error) {
-                                              return [];
-                                            }
-                                          }}
-                                          placeholder={field.placeholder}
-                                          debounceMs={300}
-                                        />
-                                      </div>
-                                    );
-                                  }
-
-                                  // text, date, number inputs
-                                  return (
-                                    <div key={field.key} className={colSpanClass}>
-                                      <label className="block text-xs mb-1" style={{ color: 'var(--color-text-secondary)' }}>
-                                        {field.label}
-                                      </label>
-                                      <input
-                                        type={field.type}
-                                        value={fieldValue}
-                                        onChange={(e) => handleStageChange(key, field.key, e.target.value)}
-                                        placeholder={field.placeholder}
-                                        className="w-full px-2 py-1.5 rounded-lg border text-sm"
-                                        style={{
-                                          backgroundColor: 'var(--color-card)',
-                                          borderColor: 'var(--color-border)',
-                                          color: 'var(--color-text)'
-                                        }}
-                                      />
-                                    </div>
-                                  );
-                                })}
-                              </div>
-
-                              {/* File Upload Section - Compacto */}
-                              <div className="pt-2 mt-2" style={{ borderTop: '1px solid var(--color-border)' }}>
-                                <div className="flex items-center gap-2">
-                                  <label className="text-[10px] font-medium" style={{ color: 'var(--color-text)' }}>
-                                    Archivos:
-                                  </label>
-                                  <div
-                                    className="flex-1 border border-dashed rounded px-2 py-1 text-center cursor-pointer hover:border-opacity-70 transition-all flex items-center justify-center gap-1"
-                                    style={{ borderColor: 'var(--color-border)' }}
-                                    onClick={() => document.getElementById(`file-input-${key}`)?.click()}
-                                  >
-                                    <input
-                                      id={`file-input-${key}`}
-                                      type="file"
-                                      multiple
-                                      className="hidden"
-                                      onChange={(e) => handleStageFileAdd(key, e.target.files)}
-                                    />
-                                    <span className="text-sm">📎</span>
-                                    <span className="text-[10px]" style={{ color: 'var(--color-text-secondary)' }}>
-                                      Click para agregar
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {/* File List - Compacto */}
-                                {stageFiles.length > 0 && (
-                                  <div className="mt-1 flex flex-wrap gap-1">
-                                    {stageFiles.map((file, idx) => (
-                                      <div
-                                        key={idx}
-                                        className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px]"
-                                        style={{ backgroundColor: 'var(--color-card)' }}
-                                      >
-                                        <span>
-                                          {file.type.includes('image') ? '🖼️' :
-                                           file.type.includes('pdf') ? '📄' : '📎'}
-                                        </span>
-                                        <span className="max-w-[80px] truncate" style={{ color: 'var(--color-text)' }}>
-                                          {file.name}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleStageFileRemove(key, idx)}
-                                          className="hover:text-red-500"
-                                        >
-                                          <XMarkIcon className="h-3 w-3" />
-                                        </button>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Step 4: Summary */}
-                {currentStep === 4 && (
-                  <div className="space-y-6 animate-fadeIn">
-                    <div>
-                      <h3 className="text-lg font-semibold mb-1" style={{ color: 'var(--color-text)' }}>
-                        Resumen del Proyecto
-                      </h3>
-                      <p className="text-sm mb-6" style={{ color: 'var(--color-text-secondary)' }}>
-                        Revisa la información antes de crear el proyecto
-                      </p>
-                    </div>
-
-                    <div
-                      className="p-6 rounded-2xl space-y-4"
-                      style={{ backgroundColor: 'var(--color-background)' }}
-                    >
-                      {/* Project Name Hero */}
-                      <div className="text-center pb-4 border-b" style={{ borderColor: 'var(--color-border)' }}>
-                        <div
-                          className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-3"
-                          style={{ backgroundColor: 'var(--color-primary)' }}
-                        >
-                          <BuildingOffice2Icon className="h-8 w-8 text-white" />
-                        </div>
-                        <h4 className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                          {formData.name || 'Sin nombre'}
-                        </h4>
-                        {formData.code && (
-                          <span
-                            className="inline-block mt-2 px-3 py-1 rounded-full text-sm"
-                            style={{ backgroundColor: 'var(--color-sidebar-hover)', color: 'var(--color-text-secondary)' }}
-                          >
-                            {formData.code}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Details Grid */}
-                      <div className="grid grid-cols-2 gap-4 pt-2">
-                        <div>
-                          <span className="text-xs uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>
-                            Ubicación
-                          </span>
-                          <p className="font-medium" style={{ color: 'var(--color-text)' }}>
-                            {[formData.barrio, formData.city, formData.provincia].filter(Boolean).join(', ') || 'No especificada'}
-                          </p>
-                          {formData.address && (
-                            <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                              {formData.address}
-                            </p>
-                          )}
-                        </div>
-                        <div>
-                          <span className="text-xs uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>
-                            Unidades
-                          </span>
-                          <p className="font-medium" style={{ color: 'var(--color-text)' }}>
-                            {formData.total_units}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-xs uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>
-                            Estado
-                          </span>
-                          <p className="font-medium" style={{ color: 'var(--color-text)' }}>
-                            {PROJECT_STATUS.find(s => s.value === formData.status)?.label}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-xs uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>
-                            Zonificación
-                          </span>
-                          <p className="font-medium" style={{ color: 'var(--color-text)' }}>
-                            {selectedZonificacion?.codigo || 'No seleccionada'}
-                          </p>
-                        </div>
-                      </div>
-
-                      {formData.description && (
-                        <div className="pt-4 border-t" style={{ borderColor: 'var(--color-border)' }}>
-                          <span className="text-xs uppercase tracking-wide" style={{ color: 'var(--color-text-secondary)' }}>
-                            Descripción
-                          </span>
-                          <p className="mt-1 text-sm" style={{ color: 'var(--color-text)' }}>
-                            {formData.description}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-                </div>
-              </div>
-
-            {/* AI Sidebar Panel - Oculto en step 3 para maximizar espacio */}
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-6 py-3 flex-shrink-0"
+          style={{ borderBottom: '1px solid var(--color-border)' }}
+        >
+          <div className="flex items-center gap-3">
             <div
-              className={`w-48 border-l overflow-y-auto p-3 flex-shrink-0 ${currentStep === 3 ? 'hidden' : 'hidden lg:block'}`}
-              style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-background)' }}
+              className="w-9 h-9 rounded-lg flex items-center justify-center"
+              style={{ background: `linear-gradient(135deg, ${config.primary}, #3b82f6)` }}
             >
-              <div className="flex items-center gap-2 mb-4">
-                <div
-                  className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
-                  style={{ backgroundColor: 'var(--color-primary)' }}
-                >
-                  <SparklesIcon className="h-3.5 w-3.5 text-white" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-semibold" style={{ color: 'var(--color-text)' }}>
-                    Asistente IA
-                  </h4>
-                </div>
-              </div>
-
-              {!formData.name || formData.name.length < 3 ? (
-                <div
-                  className="p-3 rounded-xl text-center"
-                  style={{ backgroundColor: 'var(--color-card)' }}
-                >
-                  <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    Ingresa el nombre del proyecto para recibir sugerencias
-                  </p>
-                </div>
-              ) : aiLoading ? (
-                <div
-                  className="p-3 rounded-xl"
-                  style={{ backgroundColor: 'var(--color-card)' }}
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-full border-2 border-t-transparent animate-spin flex-shrink-0" style={{ borderColor: 'var(--color-primary)' }} />
-                    <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                      Analizando...
-                    </span>
-                  </div>
-                </div>
-              ) : aiSuggestion ? (
-                <div
-                  className="p-3 rounded-xl"
-                  style={{ backgroundColor: 'var(--color-card)' }}
-                >
-                  <p className="text-xs leading-relaxed" style={{ color: 'var(--color-text)' }}>
-                    {aiSuggestion}
-                  </p>
-                </div>
-              ) : (
-                <div
-                  className="p-3 rounded-xl text-center"
-                  style={{ backgroundColor: 'var(--color-card)' }}
-                >
-                  <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    Completa más datos para recibir sugerencias
-                  </p>
-                </div>
-              )}
+              <BuildingOffice2Icon className="h-5 w-5 text-white" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold" style={{ color: 'var(--color-text)' }}>Nuevo Proyecto</h1>
+              <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                Paso {step + 1} de {WIZARD_STEPS.length}
+              </span>
             </div>
           </div>
-
-          {/* Footer - Compacto */}
-          <div
-            className="flex items-center justify-between px-4 py-2 border-t"
-            style={{ borderColor: 'var(--color-border)' }}
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg transition-colors duration-200 hover:opacity-70"
           >
-            <button
-              onClick={handleBack}
-              disabled={currentStep === 1}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-200 ${
-                currentStep === 1 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-100 dark:hover:bg-gray-800'
-              }`}
-              style={{ color: 'var(--color-text-secondary)' }}
-            >
-              <ArrowLeftIcon className="h-4 w-4" />
-              Anterior
-            </button>
+            <XMarkIcon className="h-5 w-5" style={{ color: 'var(--color-text-secondary)' }} />
+          </button>
+        </div>
 
-            <div className="flex items-center gap-1.5">
-              {STEPS.map((step) => (
-                <div
-                  key={step.id}
-                  className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${
-                    currentStep === step.id ? 'w-4' : ''
-                  }`}
-                  style={{
-                    backgroundColor: currentStep >= step.id ? 'var(--color-primary)' : 'var(--color-border)',
-                  }}
-                />
-              ))}
-            </div>
+        {/* Step Indicator */}
+        <div className="flex-shrink-0" style={{ borderBottom: '1px solid var(--color-border)' }}>
+          <StepIndicator steps={WIZARD_STEPS} current={step} />
+        </div>
 
-            {currentStep < STEPS.length ? (
-              <button
-                onClick={handleNext}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium text-white transition-all duration-200 hover:opacity-90"
-                style={{ backgroundColor: 'var(--color-primary)' }}
-              >
-                Continuar
-                <ArrowRightIcon className="h-4 w-4" />
-              </button>
-            ) : (
-              <button
-                onClick={handleSubmit}
-                disabled={saving}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium text-white transition-all duration-200 hover:opacity-90 disabled:opacity-50"
-                style={{ backgroundColor: '#10B981' }}
-              >
-                {saving ? (
-                  <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
-                    Creando...
-                  </>
-                ) : (
-                  <>
-                    <CheckIcon className="h-4 w-4" />
-                    Crear Proyecto
-                  </>
-                )}
-              </button>
-            )}
+        {/* Content */}
+        <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto flex gap-0 px-6 pb-5 pt-1">
+          <div className="flex-1 min-w-0">
+            {step === 0 && <Step1 data={data} setData={setData} />}
+            {step === 1 && <Step2 data={data} setData={setData} />}
+            {step === 2 && <Step3 data={data} setData={setData} />}
+            {step === 3 && <Step4 data={data} setData={setData} />}
+            {step === 4 && <Step5 data={data} goToStep={setStep} />}
+          </div>
+          <AIAssistant step={step} data={data} />
+        </div>
+
+        {/* Footer */}
+        <div
+          className="flex items-center justify-between px-6 py-3 flex-shrink-0"
+          style={{ borderTop: '1px solid var(--color-border)' }}
+        >
+          <button
+            type="button"
+            onClick={() => step > 0 && setStep(step - 1)}
+            disabled={step === 0}
+            className="flex items-center gap-1.5 text-sm font-medium transition-all duration-200 disabled:opacity-30"
+            style={{ color: 'var(--color-text-secondary)' }}
+          >
+            <ArrowLeftIcon className="h-4 w-4" /> Anterior
+          </button>
+
+          {/* Dots */}
+          <div className="flex gap-1.5">
+            {WIZARD_STEPS.map((_, i) => (
+              <div
+                key={i}
+                className="h-2 rounded-full transition-all duration-300"
+                style={{
+                  width: i === step ? 20 : 8,
+                  background: i === step
+                    ? `linear-gradient(90deg, ${config.primary}, #3b82f6)`
+                    : i < step ? config.success : 'var(--color-border)',
+                }}
+              />
+            ))}
           </div>
 
-          <style>{`
-            @keyframes fadeIn {
-              from { opacity: 0; transform: translateY(10px); }
-              to { opacity: 1; transform: translateY(0); }
-            }
-            .animate-fadeIn {
-              animation: fadeIn 0.3s ease-out;
-            }
-          `}</style>
+          {step < WIZARD_STEPS.length - 1 ? (
+            <button
+              type="button"
+              onClick={() => canNext() && setStep(step + 1)}
+              disabled={!canNext()}
+              className="flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-sm font-semibold transition-all duration-200 active:scale-95 disabled:opacity-40"
+              style={{
+                background: canNext() ? `linear-gradient(135deg, ${config.primary}, ${config.primaryHover})` : 'var(--color-background)',
+                color: canNext() ? config.primaryForeground : 'var(--color-text-secondary)',
+                boxShadow: canNext() ? `0 4px 16px ${config.primary}40` : 'none',
+              }}
+            >
+              Continuar <ArrowRightIcon className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={saving}
+              className="flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition-all duration-200 active:scale-95 disabled:opacity-60"
+              style={{
+                background: `linear-gradient(135deg, ${config.success}, ${config.success}dd)`,
+                boxShadow: `0 4px 16px ${config.success}40`,
+              }}
+            >
+              {saving ? 'Creando...' : <><CheckIcon className="h-4 w-4" /> Crear Proyecto</>}
+            </button>
+          )}
         </div>
       </div>
+    </div>
   );
 }

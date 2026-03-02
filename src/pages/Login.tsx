@@ -166,18 +166,31 @@ export default function Login() {
               </button>
             </form>
 
-            {/* Admin access - discrete */}
-            <div className="mt-6 pt-6 border-t border-white/5">
-              <button
-                type="button"
-                onClick={() => {
-                  setUsername('admin');
-                  setPassword('123');
-                }}
-                className="w-full text-center text-xs text-gray-500 hover:text-gray-400 transition-colors"
-              >
-                Acceso administrativo
-              </button>
+            {/* Quick access profiles */}
+            <div className="mt-6 pt-6 border-t border-white/5 space-y-3">
+              <p className="text-xs text-gray-500 text-center mb-3">Acceso rapido</p>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { name: 'Marcelo', user: 'marcelo', color: 'from-blue-500 to-blue-600', initials: 'MC' },
+                  { name: 'Mauri', user: 'mauri', color: 'from-emerald-500 to-emerald-600', initials: 'MU' },
+                  { name: 'Pato', user: 'admin', color: 'from-amber-500 to-amber-600', initials: 'PA' },
+                ].map((profile) => (
+                  <button
+                    key={profile.user}
+                    type="button"
+                    onClick={() => {
+                      setUsername(profile.user);
+                      setPassword('123');
+                    }}
+                    className="flex flex-col items-center gap-2 p-3 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all duration-200 hover:scale-105 active:scale-95"
+                  >
+                    <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${profile.color} flex items-center justify-center text-white text-sm font-bold shadow-lg`}>
+                      {profile.initials}
+                    </div>
+                    <span className="text-xs text-gray-300 font-medium">{profile.name}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

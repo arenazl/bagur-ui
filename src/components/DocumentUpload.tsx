@@ -171,9 +171,10 @@ export default function DocumentUpload({
             />
             <label
               htmlFor="file-upload"
-              className="cursor-pointer inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-white transition-colors"
+              className="cursor-pointer inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors"
               style={{
                 backgroundColor: uploading ? 'var(--color-text-secondary)' : 'var(--color-primary)',
+                color: 'var(--color-primary-foreground)',
               }}
             >
               <DocumentArrowUpIcon className="h-5 w-5" />

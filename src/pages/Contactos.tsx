@@ -1,20 +1,45 @@
 import { useEffect, useState } from 'react';
-import { PlusIcon, UsersIcon, PhoneIcon, EnvelopeIcon } from '@heroicons/react/24/outline';
+import {
+  UsersIcon,
+  PhoneIcon,
+  EnvelopeIcon,
+  EyeIcon,
+  UserPlusIcon,
+  ChatBubbleLeftIcon,
+  StarIcon,
+  CalendarIcon,
+  MapPinIcon,
+  ScaleIcon,
+  CheckCircleIcon,
+  XCircleIcon,
+} from '@heroicons/react/24/outline';
 import { contactosAPI } from '../services/api';
 import { Contacto, CONTACTO_STATUS } from '../types';
+import { useTheme } from '../contexts/ThemeContext';
+import {
+  ABMPage,
+  ABMTable,
+  ABMTableColumn,
+  ABMTableAction,
+  ABMCard,
+} from '../components/ui/ABMPage';
 
 export default function Contactos() {
   const [contactos, setContactos] = useState<Contacto[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const { config } = useTheme();
 
   useEffect(() => {
     fetchContactos();
-  }, [filter]);
+  }, [filter, search]);
 
   const fetchContactos = async () => {
     try {
-      const params = filter ? { status: filter } : {};
+      const params: Record<string, string> = {};
+      if (filter) params.status = filter;
+      if (search) params.search = search;
       const response = await contactosAPI.list(params);
       setContactos(response.data);
     } catch (error) {
@@ -43,162 +68,201 @@ export default function Contactos() {
     );
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--color-primary)' }}></div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="md:flex md:items-center md:justify-between">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-2xl font-bold leading-7 sm:truncate sm:text-3xl" style={{ color: 'var(--color-text)' }}>
-            Contactos
-          </h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            Gestion de prospectos y seguimiento comercial
-          </p>
-        </div>
-        <div className="mt-4 flex md:ml-4 md:mt-0">
-          <button
-            type="button"
-            className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors"
-            style={{ backgroundColor: 'var(--color-primary)' }}
+  const columns: ABMTableColumn<Contacto>[] = [
+    {
+      key: 'name',
+      header: 'Nombre',
+      sortable: true,
+      sortValue: (c) => `${c.first_name} ${c.last_name}`,
+      render: (c) => (
+        <div className="flex items-center">
+          <div
+            className="h-9 w-9 rounded-full flex items-center justify-center flex-shrink-0"
+            style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
           >
-            <PlusIcon className="-ml-0.5 mr-1.5 h-5 w-5" aria-hidden="true" />
-            Nuevo Contacto
-          </button>
+            <span className="text-sm font-medium" style={{ color: 'var(--color-primary)' }}>
+              {c.first_name[0]}{c.last_name[0]}
+            </span>
+          </div>
+          <div className="ml-3 min-w-0">
+            <div className="text-sm font-medium truncate">{c.first_name} {c.last_name}</div>
+          </div>
         </div>
-      </div>
+      ),
+    },
+    {
+      key: 'contact',
+      header: 'Contacto',
+      sortable: false,
+      render: (c) => (
+        <div className="space-y-0.5">
+          {c.email && (
+            <div className="text-sm flex items-center gap-1">
+              <EnvelopeIcon className="h-3.5 w-3.5 flex-shrink-0" style={{ color: 'var(--color-text-secondary)' }} />
+              <span className="truncate">{c.email}</span>
+            </div>
+          )}
+          {c.phone && (
+            <div className="text-xs flex items-center gap-1" style={{ color: 'var(--color-text-secondary)' }}>
+              <PhoneIcon className="h-3.5 w-3.5 flex-shrink-0" />
+              {c.phone}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Estado',
+      sortable: true,
+      sortValue: (c) => c.status,
+      render: (c) => getStatusBadge(c.status),
+    },
+    {
+      key: 'source',
+      header: 'Origen',
+      sortable: true,
+      sortValue: (c) => c.source,
+      render: (c) => (
+        <span style={{ color: 'var(--color-text-secondary)' }}>{c.source}</span>
+      ),
+    },
+    {
+      key: 'budget',
+      header: 'Presupuesto',
+      sortable: true,
+      sortValue: (c) => c.budget_min ?? 0,
+      render: (c) =>
+        c.budget_min && c.budget_max ? (
+          <span>
+            {c.currency} {c.budget_min.toLocaleString()} - {c.budget_max.toLocaleString()}
+          </span>
+        ) : (
+          <span style={{ color: 'var(--color-text-secondary)', opacity: 0.6 }}>Sin definir</span>
+        ),
+    },
+  ];
 
-      {/* Filters */}
-      <div className="shadow rounded-lg p-4 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-        <div className="flex flex-wrap gap-2">
+  const CONTACTO_FILTER_CONFIG: Record<string, { icon: React.ReactNode; color: string }> = {
+    nuevo: { icon: <UserPlusIcon className="h-3.5 w-3.5" />, color: config.primary },
+    contactado: { icon: <ChatBubbleLeftIcon className="h-3.5 w-3.5" />, color: config.warning },
+    interesado: { icon: <StarIcon className="h-3.5 w-3.5" />, color: '#a78bfa' },
+    visita_agendada: { icon: <CalendarIcon className="h-3.5 w-3.5" />, color: '#818cf8' },
+    visitado: { icon: <MapPinIcon className="h-3.5 w-3.5" />, color: '#22d3ee' },
+    negociando: { icon: <ScaleIcon className="h-3.5 w-3.5" />, color: '#fb923c' },
+    convertido: { icon: <CheckCircleIcon className="h-3.5 w-3.5" />, color: config.success },
+    perdido: { icon: <XCircleIcon className="h-3.5 w-3.5" />, color: config.danger },
+  };
+
+  const statusFilterPills = (
+    <div className="flex flex-wrap gap-2">
+      <button
+        onClick={() => setFilter('')}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
+        style={{
+          backgroundColor: !filter ? 'var(--color-primary)' : 'var(--color-background)',
+          color: !filter ? 'var(--color-primary-foreground)' : 'var(--color-text-secondary)',
+          border: `1px solid ${!filter ? 'var(--color-primary)' : 'var(--color-border)'}`,
+        }}
+      >
+        Todos
+      </button>
+      {CONTACTO_STATUS.map((status) => {
+        const cfg = CONTACTO_FILTER_CONFIG[status.value];
+        const isActive = filter === status.value;
+        return (
           <button
-            onClick={() => setFilter('')}
-            className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
+            key={status.value}
+            onClick={() => setFilter(status.value)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
             style={{
-              backgroundColor: !filter ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-              color: !filter ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+              backgroundColor: isActive ? `${cfg?.color}20` : 'var(--color-background)',
+              color: isActive ? cfg?.color : 'var(--color-text-secondary)',
+              border: `1px solid ${isActive ? cfg?.color : 'var(--color-border)'}`,
             }}
           >
-            Todos
+            {cfg?.icon}
+            {status.label}
           </button>
-          {CONTACTO_STATUS.map((status) => (
-            <button
-              key={status.value}
-              onClick={() => setFilter(status.value)}
-              className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
-              style={{
-                backgroundColor: filter === status.value ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-                color: filter === status.value ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-              }}
-            >
-              {status.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Contactos List */}
-      {contactos.length === 0 ? (
-        <div className="text-center py-12 shadow rounded-lg transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <UsersIcon className="mx-auto h-12 w-12" style={{ color: 'var(--color-text-secondary)' }} />
-          <h3 className="mt-2 text-sm font-semibold" style={{ color: 'var(--color-text)' }}>No hay contactos</h3>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>Comienza agregando un nuevo prospecto.</p>
-        </div>
-      ) : (
-        <div className="shadow rounded-lg overflow-hidden transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <table className="min-w-full divide-y" style={{ borderColor: 'var(--color-border)' }}>
-            <thead style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Nombre
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Contacto
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Estado
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Origen
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Presupuesto
-                </th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
-              {contactos.map((contacto) => (
-                <tr key={contacto.id} className="transition-colors hover:opacity-80">
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center">
-                      <div className="h-10 w-10 flex-shrink-0">
-                        <div className="h-10 w-10 rounded-full flex items-center justify-center" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                          <span className="font-medium" style={{ color: 'var(--color-primary)' }}>
-                            {contacto.first_name[0]}{contacto.last_name[0]}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="ml-4">
-                        <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-                          {contacto.first_name} {contacto.last_name}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm flex items-center gap-1" style={{ color: 'var(--color-text)' }}>
-                      {contacto.email && (
-                        <span className="flex items-center gap-1">
-                          <EnvelopeIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                          {contacto.email}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-sm flex items-center gap-1" style={{ color: 'var(--color-text-secondary)' }}>
-                      {contacto.phone && (
-                        <span className="flex items-center gap-1">
-                          <PhoneIcon className="h-4 w-4" style={{ color: 'var(--color-text-secondary)' }} />
-                          {contacto.phone}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    {getStatusBadge(contacto.status)}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    {contacto.source}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                    {contacto.budget_min && contacto.budget_max ? (
-                      <span>
-                        {contacto.currency} {contacto.budget_min?.toLocaleString()} - {contacto.budget_max?.toLocaleString()}
-                      </span>
-                    ) : (
-                      <span style={{ color: 'var(--color-text-secondary)', opacity: 0.6 }}>Sin definir</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                    <button className="transition-colors" style={{ color: 'var(--color-primary)' }}>
-                      Ver
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+        );
+      })}
     </div>
+  );
+
+  return (
+    <ABMPage
+      title="Contactos"
+      icon={<UsersIcon className="h-5 w-5" />}
+      buttonLabel="Nuevo Contacto"
+      onAdd={() => {/* TODO */}}
+      searchPlaceholder="Buscar por nombre, email o telefono..."
+      searchValue={search}
+      onSearchChange={setSearch}
+      loading={loading}
+      isEmpty={contactos.length === 0}
+      emptyMessage="No hay contactos registrados"
+      defaultViewMode="table"
+      secondaryFilters={statusFilterPills}
+      tableView={
+        <ABMTable
+          data={contactos}
+          columns={columns}
+          keyExtractor={(c) => c.id}
+          defaultSortKey="name"
+          defaultSortDirection="asc"
+          actions={(_c) => (
+            <ABMTableAction
+              icon={<EyeIcon className="h-4 w-4" />}
+              onClick={() => {/* TODO: view detail */}}
+              title="Ver detalle"
+            />
+          )}
+        />
+      }
+    >
+      {/* Card view */}
+      {contactos.map((c, i) => (
+        <ABMCard key={c.id} index={i}>
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div
+                className="h-10 w-10 rounded-full flex items-center justify-center flex-shrink-0"
+                style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+              >
+                <span className="font-medium" style={{ color: 'var(--color-primary)' }}>
+                  {c.first_name[0]}{c.last_name[0]}
+                </span>
+              </div>
+              <div>
+                <p className="font-medium text-sm" style={{ color: 'var(--color-text)' }}>
+                  {c.first_name} {c.last_name}
+                </p>
+                <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  {c.source}
+                </p>
+              </div>
+            </div>
+            {getStatusBadge(c.status)}
+          </div>
+          <div className="mt-3 space-y-1">
+            {c.email && (
+              <div className="text-xs flex items-center gap-1.5" style={{ color: 'var(--color-text-secondary)' }}>
+                <EnvelopeIcon className="h-3.5 w-3.5" /> {c.email}
+              </div>
+            )}
+            {c.phone && (
+              <div className="text-xs flex items-center gap-1.5" style={{ color: 'var(--color-text-secondary)' }}>
+                <PhoneIcon className="h-3.5 w-3.5" /> {c.phone}
+              </div>
+            )}
+            {c.budget_min && c.budget_max ? (
+              <div className="text-xs mt-2 font-medium" style={{ color: 'var(--color-text)' }}>
+                {c.currency} {c.budget_min.toLocaleString()} - {c.budget_max.toLocaleString()}
+              </div>
+            ) : null}
+          </div>
+        </ABMCard>
+      ))}
+    </ABMPage>
   );
 }

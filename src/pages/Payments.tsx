@@ -1,453 +1,578 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
-  PlusIcon,
   CurrencyDollarIcon,
   CheckCircleIcon,
   ClockIcon,
   ExclamationTriangleIcon,
-  ArrowDownTrayIcon
+  BanknotesIcon,
 } from '@heroicons/react/24/outline';
-import SideModal from '../components/SideModal';
+import { useTheme } from '../contexts/ThemeContext';
+import { paymentsAPI } from '../services/api';
+import { Payment, PAYMENT_STATUS } from '../types';
+import {
+  ABMPage,
+  ABMTable,
+  ABMTableColumn,
+  ABMTableAction,
+  ABMCard,
+  ABMSheetFooter,
+  ABMSelect,
+  ABMInput,
+  ABMTextarea,
+} from '../components/ui/ABMPage';
+import { toast } from 'sonner';
 
-interface Payment {
-  id: number;
-  contract_number: string;
-  client_name: string;
-  unit_number: string;
-  project_name: string;
-  concept: string;
-  amount: number;
-  currency: string;
-  due_date: string;
-  paid_date?: string;
-  status: 'pagado' | 'pendiente' | 'vencido';
-  payment_method?: string;
-}
+// ─── Status Badge ───────────────────────────────────────────────────────────
 
-const mockPayments: Payment[] = [
-  {
-    id: 1,
-    contract_number: 'CTR-2024-001',
-    client_name: 'Roberto Martinez',
-    unit_number: '201',
-    project_name: 'Torre Mirador',
-    concept: 'Cuota 3/24',
-    amount: 2500000,
-    currency: 'ARS',
-    due_date: '2024-11-15',
-    paid_date: '2024-11-14',
-    status: 'pagado',
-    payment_method: 'Transferencia',
-  },
-  {
-    id: 2,
-    contract_number: 'CTR-2024-001',
-    client_name: 'Roberto Martinez',
-    unit_number: '201',
-    project_name: 'Torre Mirador',
-    concept: 'Cuota 4/24',
-    amount: 2575000,
-    currency: 'ARS',
-    due_date: '2024-12-15',
-    status: 'pendiente',
-  },
-  {
-    id: 3,
-    contract_number: 'CTR-2024-002',
-    client_name: 'Laura Fernandez',
-    unit_number: '305',
-    project_name: 'Edificio Sol',
-    concept: 'Sena 10%',
-    amount: 12000,
-    currency: 'USD',
-    due_date: '2024-11-05',
-    status: 'vencido',
-  },
-  {
-    id: 4,
-    contract_number: 'CTR-2024-003',
-    client_name: 'Carlos Gomez',
-    unit_number: '102',
-    project_name: 'Torre Mirador',
-    concept: 'Anticipo 30%',
-    amount: 25500,
-    currency: 'USD',
-    due_date: '2024-10-20',
-    paid_date: '2024-10-18',
-    status: 'pagado',
-    payment_method: 'Efectivo',
-  },
-  {
-    id: 5,
-    contract_number: 'CTR-2024-003',
-    client_name: 'Carlos Gomez',
-    unit_number: '102',
-    project_name: 'Torre Mirador',
-    concept: 'Cuota 1/24',
-    amount: 2125000,
-    currency: 'ARS',
-    due_date: '2024-11-20',
-    status: 'pendiente',
-  },
-];
+const getStatusBadge = (status: string) => {
+  const colors: Record<string, string> = {
+    pagado: 'bg-green-100 text-green-800',
+    pendiente: 'bg-yellow-100 text-yellow-800',
+    parcial: 'bg-blue-100 text-blue-800',
+    vencido: 'bg-red-100 text-red-800',
+    cancelado: 'bg-gray-100 text-gray-800',
+  };
+  const icons: Record<string, JSX.Element> = {
+    pagado: <CheckCircleIcon className="h-4 w-4 mr-1" />,
+    pendiente: <ClockIcon className="h-4 w-4 mr-1" />,
+    vencido: <ExclamationTriangleIcon className="h-4 w-4 mr-1" />,
+  };
+  const label = PAYMENT_STATUS.find((s) => s.value === status)?.label || status;
+  return (
+    <span
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-gray-100'}`}
+    >
+      {icons[status]}
+      {label}
+    </span>
+  );
+};
 
-const PAYMENT_STATUS = [
-  { value: 'pagado', label: 'Pagado' },
-  { value: 'pendiente', label: 'Pendiente' },
-  { value: 'vencido', label: 'Vencido' },
-];
+// ─── Stats Cards Component ──────────────────────────────────────────────────
 
-export default function Payments() {
-  const [payments, setPayments] = useState<Payment[]>(mockPayments);
-  const [loading] = useState(false);
-  const [filter, setFilter] = useState('');
-  const [showRegisterModal, setShowRegisterModal] = useState(false);
-  const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
-
-  const getStatusBadge = (status: string) => {
-    const colors: Record<string, string> = {
-      pagado: 'bg-green-100 text-green-800',
-      pendiente: 'bg-yellow-100 text-yellow-800',
-      vencido: 'bg-red-100 text-red-800',
-    };
-    const icons: Record<string, JSX.Element> = {
-      pagado: <CheckCircleIcon className="h-4 w-4 mr-1" />,
-      pendiente: <ClockIcon className="h-4 w-4 mr-1" />,
-      vencido: <ExclamationTriangleIcon className="h-4 w-4 mr-1" />,
-    };
-    const label = PAYMENT_STATUS.find(s => s.value === status)?.label || status;
-    return (
-      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${colors[status] || 'bg-gray-100'}`}>
-        {icons[status]}
-        {label}
-      </span>
-    );
+function StatsCards({
+  totalPagado,
+  totalPendiente,
+  totalVencido,
+  pendingCount,
+}: {
+  totalPagado: number;
+  totalPendiente: number;
+  totalVencido: number;
+  pendingCount: number;
+}) {
+  const formatAmount = (val: number) => {
+    if (val >= 1000000) return `$${(val / 1000000).toFixed(1)}M`;
+    if (val >= 1000) return `$${(val / 1000).toFixed(0)}K`;
+    return `$${val.toLocaleString()}`;
   };
 
-  const filteredPayments = payments.filter(payment => {
+  const cards = [
+    {
+      label: 'Cobrado',
+      value: formatAmount(totalPagado),
+      icon: <CheckCircleIcon className="h-6 w-6 text-green-600" />,
+      bg: 'bg-green-100',
+    },
+    {
+      label: 'Pendiente',
+      value: formatAmount(totalPendiente),
+      icon: <ClockIcon className="h-6 w-6 text-yellow-600" />,
+      bg: 'bg-yellow-100',
+    },
+    {
+      label: 'Vencido',
+      value: formatAmount(totalVencido),
+      icon: <ExclamationTriangleIcon className="h-6 w-6 text-red-600" />,
+      bg: 'bg-red-100',
+    },
+    {
+      label: 'Pendientes',
+      value: `${pendingCount} cuotas`,
+      icon: <CurrencyDollarIcon className="h-6 w-6 text-blue-600" />,
+      bg: 'bg-blue-100',
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-4">
+      {cards.map((card) => (
+        <div
+          key={card.label}
+          className="rounded-xl p-5 transition-all duration-200"
+          style={{
+            backgroundColor: 'var(--color-card)',
+            border: '1px solid var(--color-border)',
+          }}
+        >
+          <div className="flex items-center">
+            <div className={`flex-shrink-0 rounded-lg ${card.bg} p-3`}>
+              {card.icon}
+            </div>
+            <div className="ml-4">
+              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+                {card.label}
+              </p>
+              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
+                {card.value}
+              </p>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── Status Filter Pills ────────────────────────────────────────────────────
+
+function StatusFilters({
+  filter,
+  onFilterChange,
+  config,
+}: {
+  filter: string;
+  onFilterChange: (value: string) => void;
+  config: ReturnType<typeof useTheme>['config'];
+}) {
+  const PAYMENT_FILTER_CFG: Record<string, { icon: React.ReactNode; color: string }> = {
+    pagado: { icon: <CheckCircleIcon className="h-3.5 w-3.5" />, color: config.success },
+    pendiente: { icon: <ClockIcon className="h-3.5 w-3.5" />, color: config.warning },
+    parcial: { icon: <CurrencyDollarIcon className="h-3.5 w-3.5" />, color: config.primary },
+    vencido: { icon: <ExclamationTriangleIcon className="h-3.5 w-3.5" />, color: config.danger },
+    cancelado: { icon: <ClockIcon className="h-3.5 w-3.5" />, color: '#94a3b8' },
+  };
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      <button
+        onClick={() => onFilterChange('')}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
+        style={{
+          backgroundColor: !filter ? 'var(--color-primary)' : 'var(--color-background)',
+          color: !filter ? 'var(--color-primary-foreground)' : 'var(--color-text-secondary)',
+          border: `1px solid ${!filter ? 'var(--color-primary)' : 'var(--color-border)'}`,
+        }}
+      >
+        Todos
+      </button>
+      {PAYMENT_STATUS.map((status) => {
+        const cfg = PAYMENT_FILTER_CFG[status.value];
+        const isActive = filter === status.value;
+        return (
+          <button
+            key={status.value}
+            onClick={() => onFilterChange(status.value)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 active:scale-95"
+            style={{
+              backgroundColor: isActive ? `${cfg?.color}20` : 'var(--color-background)',
+              color: isActive ? cfg?.color : 'var(--color-text-secondary)',
+              border: `1px solid ${isActive ? cfg?.color : 'var(--color-border)'}`,
+            }}
+          >
+            {cfg?.icon}
+            {status.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Main Component ─────────────────────────────────────────────────────────
+
+export default function Payments() {
+  const { config } = useTheme();
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState('transferencia');
+  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paymentNotes, setPaymentNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // ── Load payments ──
+
+  useEffect(() => {
+    loadPayments();
+  }, []);
+
+  const loadPayments = async () => {
+    setLoading(true);
+    try {
+      const response = await paymentsAPI.list();
+      setPayments(response.data);
+    } catch (error) {
+      console.error('Error loading payments:', error);
+      toast.error('Error al cargar pagos');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── Computed values ──
+
+  const filteredPayments = payments.filter((payment) => {
     if (filter && payment.status !== filter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      return (
+        (payment.client_name || '').toLowerCase().includes(q) ||
+        (payment.contract_number || '').toLowerCase().includes(q) ||
+        (payment.project_name || '').toLowerCase().includes(q) ||
+        (payment.unit_code || '').toLowerCase().includes(q)
+      );
+    }
     return true;
   });
 
   const totalPagado = payments
-    .filter(p => p.status === 'pagado')
-    .reduce((acc, p) => acc + (p.currency === 'USD' ? p.amount * 1000 : p.amount), 0);
+    .filter((p) => p.status === 'pagado')
+    .reduce((acc, p) => acc + Number(p.amount_paid || p.original_amount), 0);
 
   const totalPendiente = payments
-    .filter(p => p.status === 'pendiente')
-    .reduce((acc, p) => acc + (p.currency === 'USD' ? p.amount * 1000 : p.amount), 0);
+    .filter((p) => p.status === 'pendiente')
+    .reduce((acc, p) => acc + Number(p.original_amount), 0);
 
   const totalVencido = payments
-    .filter(p => p.status === 'vencido')
-    .reduce((acc, p) => acc + (p.currency === 'USD' ? p.amount * 1000 : p.amount), 0);
+    .filter((p) => p.status === 'vencido')
+    .reduce((acc, p) => acc + Number(p.original_amount), 0);
+
+  // ── Handlers ──
 
   const handleRegisterPayment = (payment: Payment) => {
     setSelectedPayment(payment);
-    setShowRegisterModal(true);
+    setPaymentMethod('transferencia');
+    setPaymentDate(new Date().toISOString().split('T')[0]);
+    setPaymentNotes('');
+    setSheetOpen(true);
   };
 
-  const confirmPayment = () => {
-    if (selectedPayment) {
-      setPayments(payments.map(p =>
-        p.id === selectedPayment.id
-          ? { ...p, status: 'pagado' as const, paid_date: new Date().toISOString().split('T')[0], payment_method: 'Transferencia' }
-          : p
-      ));
-      setShowRegisterModal(false);
+  const confirmPayment = async () => {
+    if (!selectedPayment) return;
+    setSaving(true);
+    try {
+      await paymentsAPI.update(selectedPayment.id, {
+        status: 'pagado',
+        payment_date: paymentDate,
+        amount_paid: selectedPayment.original_amount,
+        payment_method: paymentMethod,
+        notes: paymentNotes || undefined,
+      });
+      toast.success('Pago registrado correctamente');
+      setSheetOpen(false);
       setSelectedPayment(null);
+      loadPayments();
+    } catch (error) {
+      console.error('Error confirming payment:', error);
+      toast.error('Error al registrar el pago');
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2" style={{ borderColor: 'var(--color-primary)' }}></div>
-      </div>
-    );
-  }
+  const handleSheetClose = () => {
+    setSheetOpen(false);
+    setSelectedPayment(null);
+  };
 
-  return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="md:flex md:items-center md:justify-between">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-2xl font-bold leading-7 sm:truncate sm:text-3xl" style={{ color: 'var(--color-text)' }}>
-            Cobranzas
-          </h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-            Gestion de pagos y cuotas de clientes
+  // ── Table columns ──
+
+  const columns: ABMTableColumn<Payment>[] = [
+    {
+      key: 'client_name',
+      header: 'Cliente / Unidad',
+      sortable: true,
+      sortValue: (p) => p.client_name || '',
+      render: (p) => (
+        <div>
+          <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
+            {p.client_name || '-'}
+          </div>
+          <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            {p.unit_code || '-'} - {p.project_name || '-'}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'payment_type',
+      header: 'Tipo / Contrato',
+      sortable: true,
+      sortValue: (p) => p.payment_type,
+      render: (p) => (
+        <div>
+          <div className="text-sm" style={{ color: 'var(--color-text)' }}>
+            {p.payment_type === 'cuota' ? `Cuota ${p.payment_number || ''}` : p.payment_type}
+          </div>
+          <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            {p.contract_number || '-'}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'original_amount',
+      header: 'Monto',
+      sortable: true,
+      sortValue: (p) => Number(p.original_amount),
+      render: (p) => (
+        <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
+          {p.currency} ${Number(p.original_amount).toLocaleString()}
+        </div>
+      ),
+    },
+    {
+      key: 'due_date',
+      header: 'Vencimiento',
+      sortable: true,
+      sortValue: (p) => p.due_date,
+      render: (p) => (
+        <div>
+          <div className="text-sm" style={{ color: 'var(--color-text)' }}>
+            {new Date(p.due_date).toLocaleDateString('es-AR')}
+          </div>
+          {p.payment_date && (
+            <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+              Pagado: {new Date(p.payment_date).toLocaleDateString('es-AR')}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Estado',
+      sortable: true,
+      sortValue: (p) => p.status,
+      render: (p) => getStatusBadge(p.status),
+    },
+  ];
+
+  // ── Sheet content ──
+
+  const sheetContent = selectedPayment ? (
+    <div className="space-y-4">
+      <div
+        className="p-4 rounded-xl"
+        style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+      >
+        <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          Cliente
+        </p>
+        <p className="font-medium" style={{ color: 'var(--color-text)' }}>
+          {selectedPayment.client_name || '-'}
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div
+          className="p-4 rounded-xl"
+          style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+        >
+          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            Tipo
+          </p>
+          <p className="font-medium" style={{ color: 'var(--color-text)' }}>
+            {selectedPayment.payment_type === 'cuota'
+              ? `Cuota ${selectedPayment.payment_number || ''}`
+              : selectedPayment.payment_type}
           </p>
         </div>
-        <div className="mt-4 flex gap-2 md:ml-4 md:mt-0">
-          <button
-            type="button"
-            className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold shadow-sm transition-colors border"
-            style={{ borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
-          >
-            <ArrowDownTrayIcon className="-ml-0.5 mr-1.5 h-5 w-5" aria-hidden="true" />
-            Exportar
-          </button>
-          <button
-            type="button"
-            className="inline-flex items-center rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm transition-colors"
-            style={{ backgroundColor: 'var(--color-primary)' }}
-          >
-            <PlusIcon className="-ml-0.5 mr-1.5 h-5 w-5" aria-hidden="true" />
-            Registrar Pago
-          </button>
+        <div
+          className="p-4 rounded-xl"
+          style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+        >
+          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            Monto
+          </p>
+          <p className="font-medium" style={{ color: 'var(--color-text)' }}>
+            {selectedPayment.currency} ${Number(selectedPayment.original_amount).toLocaleString()}
+          </p>
         </div>
       </div>
+      <ABMSelect
+        label="Metodo de Pago"
+        value={paymentMethod}
+        onChange={(e) => setPaymentMethod(e.target.value)}
+        options={[
+          { value: 'transferencia', label: 'Transferencia Bancaria' },
+          { value: 'efectivo', label: 'Efectivo' },
+          { value: 'cheque', label: 'Cheque' },
+          { value: 'tarjeta', label: 'Tarjeta de Credito' },
+        ]}
+      />
+      <ABMInput
+        label="Fecha de Pago"
+        type="date"
+        value={paymentDate}
+        onChange={(e) => setPaymentDate(e.target.value)}
+      />
+      <ABMTextarea
+        label="Observaciones"
+        rows={3}
+        placeholder="Notas adicionales..."
+        value={paymentNotes}
+        onChange={(e) => setPaymentNotes(e.target.value)}
+      />
+    </div>
+  ) : null;
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-4">
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-green-100 p-3">
-              <CheckCircleIcon className="h-6 w-6 text-green-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Cobrado</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                ${(totalPagado / 1000000).toFixed(1)}M
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-yellow-100 p-3">
-              <ClockIcon className="h-6 w-6 text-yellow-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Pendiente</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                ${(totalPendiente / 1000000).toFixed(1)}M
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-red-100 p-3">
-              <ExclamationTriangleIcon className="h-6 w-6 text-red-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Vencido</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                ${(totalVencido / 1000000).toFixed(1)}M
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="shadow rounded-lg p-5 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-          <div className="flex items-center">
-            <div className="flex-shrink-0 rounded-lg bg-blue-100 p-3">
-              <CurrencyDollarIcon className="h-6 w-6 text-blue-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Este Mes</p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-text)' }}>
-                {payments.filter(p => p.status === 'pendiente').length} cuotas
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+  // ── Render ──
 
-      {/* Filters */}
-      <div className="shadow rounded-lg p-4 transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setFilter('')}
-            className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
-            style={{
-              backgroundColor: !filter ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-              color: !filter ? 'var(--color-primary)' : 'var(--color-text-secondary)',
+  const statsContent = (
+    <StatsCards
+      totalPagado={totalPagado}
+      totalPendiente={totalPendiente}
+      totalVencido={totalVencido}
+      pendingCount={payments.filter((p) => p.status === 'pendiente').length}
+    />
+  );
+
+  return (
+      <ABMPage
+        title="Cobranzas"
+        topContent={statsContent}
+        icon={<BanknotesIcon className="h-5 w-5" />}
+        buttonLabel="Registrar Pago"
+        onAdd={() => {/* TODO: open new payment form */}}
+        searchPlaceholder="Buscar por cliente, contrato, proyecto..."
+        searchValue={search}
+        onSearchChange={setSearch}
+        loading={loading}
+        isEmpty={filteredPayments.length === 0}
+        emptyMessage="No se encontraron pagos"
+        defaultViewMode="table"
+        secondaryFilters={
+          <StatusFilters filter={filter} onFilterChange={setFilter} config={config} />
+        }
+        sheetOpen={sheetOpen}
+        sheetTitle="Registrar Pago"
+        sheetDescription={
+          selectedPayment
+            ? `${selectedPayment.contract_number || ''} - ${selectedPayment.project_name || ''}`
+            : undefined
+        }
+        sheetContent={sheetContent}
+        sheetFooter={
+          <ABMSheetFooter
+            onCancel={handleSheetClose}
+            onSave={confirmPayment}
+            saveLabel="Confirmar Pago"
+            saving={saving}
+          />
+        }
+        onSheetClose={handleSheetClose}
+        tableView={
+          <ABMTable
+            data={filteredPayments}
+            columns={columns}
+            keyExtractor={(p) => p.id}
+            defaultSortKey="due_date"
+            defaultSortDirection="desc"
+            onRowClick={(p) => {
+              if (p.status !== 'pagado') handleRegisterPayment(p);
             }}
-          >
-            Todos
-          </button>
-          {PAYMENT_STATUS.map((status) => (
-            <button
-              key={status.value}
-              onClick={() => setFilter(status.value)}
-              className="px-3 py-1 rounded-full text-sm font-medium transition-colors"
-              style={{
-                backgroundColor: filter === status.value ? 'var(--color-sidebar-hover)' : 'var(--color-background)',
-                color: filter === status.value ? 'var(--color-primary)' : 'var(--color-text-secondary)',
-              }}
-            >
-              {status.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Payments Table */}
-      <div className="shadow rounded-lg overflow-hidden transition-colors duration-300" style={{ backgroundColor: 'var(--color-card)' }}>
-        <table className="min-w-full divide-y" style={{ borderColor: 'var(--color-border)' }}>
-          <thead style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                Cliente / Unidad
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                Concepto
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                Monto
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                Vencimiento
-              </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                Estado
-              </th>
-              <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
-                Acciones
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
-            {filteredPayments.map((payment) => (
-              <tr key={payment.id} className="transition-colors hover:opacity-80">
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-                    {payment.client_name}
-                  </div>
-                  <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    Unidad {payment.unit_number} - {payment.project_name}
-                  </div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="text-sm" style={{ color: 'var(--color-text)' }}>
-                    {payment.concept}
-                  </div>
-                  <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    {payment.contract_number}
-                  </div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-                    {payment.currency} ${payment.amount.toLocaleString()}
-                  </div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="text-sm" style={{ color: 'var(--color-text)' }}>
-                    {new Date(payment.due_date).toLocaleDateString('es-AR')}
-                  </div>
-                  {payment.paid_date && (
-                    <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                      Pagado: {new Date(payment.paid_date).toLocaleDateString('es-AR')}
-                    </div>
-                  )}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  {getStatusBadge(payment.status)}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                  {payment.status !== 'pagado' && (
-                    <button
-                      onClick={() => handleRegisterPayment(payment)}
-                      className="px-3 py-1 rounded-md text-white text-sm transition-colors"
-                      style={{ backgroundColor: 'var(--color-primary)' }}
-                    >
-                      Cobrar
-                    </button>
-                  )}
-                  {payment.status === 'pagado' && (
-                    <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                      {payment.payment_method}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Side Modal Registrar Pago */}
-      <SideModal
-        isOpen={showRegisterModal && !!selectedPayment}
-        onClose={() => setShowRegisterModal(false)}
-        title="Registrar Pago"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setShowRegisterModal(false)}
-              className="rounded-md px-3 py-2 text-sm font-semibold shadow-sm"
-              style={{ color: 'var(--color-text)', backgroundColor: 'var(--color-card)', border: '1px solid var(--color-border)' }}
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={confirmPayment}
-              className="rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm"
-              style={{ backgroundColor: 'var(--color-primary)' }}
-            >
-              Confirmar Pago
-            </button>
-          </>
+            actions={(p) =>
+              p.status !== 'pagado' ? (
+                <ABMTableAction
+                  icon={<CurrencyDollarIcon className="h-4 w-4" />}
+                  onClick={() => handleRegisterPayment(p)}
+                  title="Cobrar"
+                />
+              ) : (
+                <span
+                  className="text-sm px-2"
+                  style={{ color: 'var(--color-text-secondary)' }}
+                >
+                  {p.payment_method || ''}
+                </span>
+              )
+            }
+          />
         }
       >
-        {selectedPayment && (
-          <div className="space-y-4">
-            <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-              <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>Cliente</p>
-              <p className="font-medium" style={{ color: 'var(--color-text)' }}>{selectedPayment.client_name}</p>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>Concepto</p>
-                <p className="font-medium" style={{ color: 'var(--color-text)' }}>{selectedPayment.concept}</p>
+        {filteredPayments.map((payment, i) => (
+          <ABMCard
+            key={payment.id}
+            index={i}
+            onClick={
+              payment.status !== 'pagado'
+                ? () => handleRegisterPayment(payment)
+                : undefined
+            }
+          >
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="h-10 w-10 rounded-full flex items-center justify-center flex-shrink-0"
+                  style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                >
+                  <span
+                    className="text-sm font-medium"
+                    style={{ color: 'var(--color-primary)' }}
+                  >
+                    {(payment.client_name || '-')
+                      .split(' ')
+                      .map((n) => n[0])
+                      .join('')
+                      .slice(0, 2)}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <p className="font-medium text-sm truncate" style={{ color: 'var(--color-text)' }}>
+                    {payment.client_name || '-'}
+                  </p>
+                  <p className="text-xs truncate" style={{ color: 'var(--color-text-secondary)' }}>
+                    {payment.unit_code || '-'} - {payment.project_name || '-'}
+                  </p>
+                </div>
               </div>
-              <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
-                <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>Monto</p>
-                <p className="font-medium" style={{ color: 'var(--color-text)' }}>{selectedPayment.currency} ${selectedPayment.amount.toLocaleString()}</p>
+              {getStatusBadge(payment.status)}
+            </div>
+
+            <div className="mt-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  {payment.payment_type === 'cuota'
+                    ? `Cuota ${payment.payment_number || ''}`
+                    : payment.payment_type}{' '}
+                  ({payment.contract_number || '-'})
+                </span>
               </div>
+              <div className="flex items-center justify-between">
+                <span className="text-lg font-bold" style={{ color: 'var(--color-text)' }}>
+                  {payment.currency} ${Number(payment.original_amount).toLocaleString()}
+                </span>
+                <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  Venc: {new Date(payment.due_date).toLocaleDateString('es-AR')}
+                </span>
+              </div>
+              {payment.payment_date && (
+                <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+                  Pagado: {new Date(payment.payment_date).toLocaleDateString('es-AR')} - {payment.payment_method}
+                </div>
+              )}
             </div>
-            <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                Metodo de Pago
-              </label>
-              <select
-                className="w-full px-3 py-2 rounded-md border focus:outline-none"
-                style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
-              >
-                <option value="transferencia">Transferencia Bancaria</option>
-                <option value="efectivo">Efectivo</option>
-                <option value="cheque">Cheque</option>
-                <option value="tarjeta">Tarjeta de Credito</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                Fecha de Pago
-              </label>
-              <input
-                type="date"
-                defaultValue={new Date().toISOString().split('T')[0]}
-                className="w-full px-3 py-2 rounded-md border focus:outline-none"
-                style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text)' }}>
-                Observaciones
-              </label>
-              <textarea
-                rows={3}
-                className="w-full px-3 py-2 rounded-md border focus:outline-none"
-                style={{ backgroundColor: 'var(--color-background)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
-                placeholder="Notas adicionales..."
-              />
-            </div>
-          </div>
-        )}
-      </SideModal>
-    </div>
+
+            {payment.status !== 'pagado' && (
+              <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRegisterPayment(payment);
+                  }}
+                  className="w-full py-2 rounded-lg text-sm font-medium transition-all duration-200 hover:scale-105 active:scale-95"
+                  style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-primary-foreground)' }}
+                >
+                  Cobrar
+                </button>
+              </div>
+            )}
+          </ABMCard>
+        ))}
+      </ABMPage>
   );
 }
