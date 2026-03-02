@@ -14,7 +14,17 @@ import {
   ClockIcon,
   WrenchScrewdriverIcon,
   ChevronRightIcon,
+  ChevronDownIcon,
   HomeModernIcon,
+  InformationCircleIcon,
+  XMarkIcon,
+  BookOpenIcon,
+  TruckIcon,
+  ArchiveBoxIcon,
+  ClipboardDocumentCheckIcon,
+  ShieldExclamationIcon,
+  CalculatorIcon,
+  ChartBarIcon,
 } from '@heroicons/react/24/outline';
 import {
   BarChart,
@@ -70,6 +80,19 @@ export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showNewProjectButton, setShowNewProjectButton] = useState(false);
+  const [showGuide, setShowGuide] = useState(() => {
+    return localStorage.getItem('buildsys_guide_dismissed') !== 'true';
+  });
+  const [expandedSection, setExpandedSection] = useState<string | null>(null);
+
+  const dismissGuide = () => {
+    setShowGuide(false);
+    localStorage.setItem('buildsys_guide_dismissed', 'true');
+  };
+
+  const toggleSection = (key: string) => {
+    setExpandedSection(prev => prev === key ? null : key);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setShowNewProjectButton(true), 300);
@@ -162,6 +185,189 @@ export default function Dashboard() {
           </Transition>
         </div>
       </div>
+
+      {/* Guía de Uso */}
+      {showGuide && (
+        <div className="rounded-xl overflow-hidden shadow-sm transition-all duration-300" style={{ backgroundColor: 'var(--color-card)', border: '1px solid var(--color-border)' }}>
+          <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: '1px solid var(--color-border)' }}>
+            <div className="flex items-center gap-3">
+              <div className="flex-shrink-0 rounded-lg p-2" style={{ backgroundColor: `${config.primary}15` }}>
+                <BookOpenIcon className="h-5 w-5" style={{ color: config.primary }} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold" style={{ color: 'var(--color-text)' }}>Guia de uso - BuildSys</h3>
+                <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>Conoce todas las funcionalidades del sistema</p>
+              </div>
+            </div>
+            <button onClick={dismissGuide} className="p-1.5 rounded-lg transition-colors hover:bg-black/10" title="Cerrar guia">
+              <XMarkIcon className="h-5 w-5" style={{ color: 'var(--color-text-secondary)' }} />
+            </button>
+          </div>
+          <div className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
+            {[
+              {
+                key: 'proyectos',
+                icon: BuildingOffice2Icon,
+                color: config.primary,
+                title: 'Proyectos',
+                desc: 'Centro de control de tus desarrollos inmobiliarios',
+                content: [
+                  ['Crear proyecto', 'Usa el boton "Nuevo Proyecto" o ve a Proyectos. Completa el wizard de 5 pasos: info basica, ubicacion, zonificacion, unidades y resumen.'],
+                  ['Tipos', 'Edificio, Barrio Cerrado, Housing, Comercial o Mixto. Cada tipo adapta los campos disponibles.'],
+                  ['Estados', 'Pre-Proyecto → Proyecto → Construccion → Entrega → Completado. Cambia el estado desde el detalle del proyecto.'],
+                  ['Unidades', 'Dentro de cada proyecto, carga las unidades funcionales (deptos, lotes, locales). Cada una tiene su precio, superficie y estado de venta.'],
+                  ['Detalle', 'Hace click en un proyecto para ver avance de obra, unidades, contratos asociados y documentos.'],
+                ],
+              },
+              {
+                key: 'comercial',
+                icon: UsersIcon,
+                color: config.success,
+                title: 'Comercial (Contactos, Clientes, Contratos)',
+                desc: 'Gestion del embudo de ventas completo',
+                content: [
+                  ['Contactos (Leads)', 'Registra prospectos interesados. Asignalos a un comercial, agenda seguimientos y trackea el origen (web, redes, referido, etc).'],
+                  ['Pipeline', 'Nuevo → Contactado → Interesado → Visita Agendada → Visitado → Negociando → Convertido/Perdido.'],
+                  ['Clientes', 'Cuando un contacto se convierte, se crea como Cliente con todos sus datos (DNI, CUIT, direccion). Los inversores se marcan aparte.'],
+                  ['Contratos', 'Asocia un cliente a una unidad. Tipos: Fideicomiso, Boleto de Compraventa o Venta Directa. Define montos de reserva, boleto, cuotas y saldo final.'],
+                  ['Reservas', 'El contrato arranca en estado "Reserva". Al firmar boleto pasa a "Boleto", luego "Activo" y finalmente "Completado".'],
+                ],
+              },
+              {
+                key: 'obra',
+                icon: WrenchScrewdriverIcon,
+                color: '#f59e0b',
+                title: 'Obra (Construccion, Acopios, Entregas)',
+                desc: 'Seguimiento de avance, materiales y entregas',
+                content: [
+                  ['Etapas de obra', 'Cada proyecto tiene etapas (Excavacion, Estructura, Mamposteria, etc). Asigna responsable, contratista, fechas y costos. Trackea el % de avance.'],
+                  ['Bitacora de obra', 'Registra el dia a dia: clima, trabajadores presentes, tareas completadas, materiales usados e incidencias de seguridad.'],
+                  ['Acopios (Stock)', 'Controla ingreso de materiales por proveedor. El sistema trackea cantidades compradas vs consumidas. Registra consumos por etapa.'],
+                  ['Certificados', 'Genera certificados de avance de obra mensuales. Estados: Borrador → Enviado → Revision → Aprobado/Rechazado.'],
+                  ['Entregas', 'Workflow completo: Pendiente → Pre-entrega Agendada → Pre-entrega Realizada → Posesion → Escriturando → Escriturado.'],
+                ],
+              },
+              {
+                key: 'finanzas',
+                icon: CurrencyDollarIcon,
+                color: '#8b5cf6',
+                title: 'Finanzas (Cobranzas, CAC, Presupuestos)',
+                desc: 'Control financiero integral',
+                content: [
+                  ['Cobranzas', 'Ve todas las cuotas pendientes, pagadas y vencidas por contrato. Registra pagos con metodo (transferencia, efectivo, cheque, cripto).'],
+                  ['Motor CAC', 'Ajusta automaticamente las cuotas por indice CAC. El sistema compara el CAC original vs el actual para calcular el monto ajustado.'],
+                  ['Indices CAC', 'Carga mensualmente los indices publicados por la Camara Argentina de la Construccion. Se usan para ajuste automatico de cuotas.'],
+                  ['Presupuestos', 'Arma el presupuesto de obra por rubro (materiales, mano de obra, subcontratos, equipos, permisos). Compara estimado vs real.'],
+                  ['Salud Financiera', 'Vista consolidada de ingresos, egresos, desvios presupuestarios y proyecciones por proyecto.'],
+                ],
+              },
+              {
+                key: 'postventa',
+                icon: ShieldExclamationIcon,
+                color: config.danger,
+                title: 'Postventa (Reclamos)',
+                desc: 'Gestion de garantias y reclamos post-entrega',
+                content: [
+                  ['Reclamos', 'Registra reclamos por unidad/cliente. Categorias: Garantia, Defecto, Instalacion, Estructura u Otro.'],
+                  ['Prioridad', 'Baja, Media, Alta o Urgente. Los urgentes generan notificaciones automaticas.'],
+                  ['Workflow', 'Abierto → En Progreso → Resuelto → Cerrado. Asigna responsable y registra la resolucion.'],
+                  ['Seguimiento', 'Historial completo por unidad. Util para detectar patrones de defectos por proveedor o etapa de obra.'],
+                ],
+              },
+              {
+                key: 'admin',
+                icon: MapPinIcon,
+                color: '#06b6d4',
+                title: 'Administracion (Proveedores, Zonificacion)',
+                desc: 'Datos maestros del sistema',
+                content: [
+                  ['Proveedores', 'Profesionales asociados: arquitectos, ingenieros, contratistas, escribanos, agrimensores. Con datos de contacto y matricula.'],
+                  ['Corralones/Suppliers', 'Proveedores de materiales con CUIT, datos bancarios (CBU/alias) y rating. Se asocian a compras de stock.'],
+                  ['Zonificacion', 'Carga municipios y sus codigos de zonificacion (FOT, FOS, altura maxima, usos permitidos). Se asocian a proyectos.'],
+                  ['CABA', 'Para proyectos en CABA, el sistema consulta la API de USIG para obtener datos de zonificacion automaticamente por direccion.'],
+                ],
+              },
+              {
+                key: 'tips',
+                icon: InformationCircleIcon,
+                color: config.primary,
+                title: 'Tips y Atajos',
+                desc: 'Aprovecha al maximo el sistema',
+                content: [
+                  ['Notificaciones', 'El icono de campana muestra cuotas vencidas, leads sin contactar, etapas demoradas y cambios en contratos.'],
+                  ['Roles', 'Admin: acceso total. Comercial: contactos, clientes, contratos y cobranzas. Obra: construccion, acopios y entregas.'],
+                  ['Busqueda', 'Cada listado tiene buscador. En Contactos filtra por estado, en Unidades por disponibilidad, en Pagos por estado.'],
+                  ['AI Assistant', 'En el wizard de proyectos, el asistente de IA sugiere datos de zonificacion, tipos de unidades y descripciones.'],
+                  ['Dark Mode', 'Cambia el tema desde el icono en la barra superior. El sistema recuerda tu preferencia.'],
+                ],
+              },
+            ].map(section => (
+              <div key={section.key}>
+                <button
+                  onClick={() => toggleSection(section.key)}
+                  className="w-full flex items-center gap-3 px-5 py-3 transition-colors hover:bg-black/5"
+                >
+                  <div className="flex-shrink-0 rounded-lg p-1.5" style={{ backgroundColor: `${section.color}15` }}>
+                    <section.icon className="h-4 w-4" style={{ color: section.color }} />
+                  </div>
+                  <div className="min-w-0 flex-1 text-left">
+                    <p className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>{section.title}</p>
+                    <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{section.desc}</p>
+                  </div>
+                  <ChevronDownIcon
+                    className="h-4 w-4 flex-shrink-0 transition-transform duration-200"
+                    style={{
+                      color: 'var(--color-text-secondary)',
+                      transform: expandedSection === section.key ? 'rotate(180deg)' : 'rotate(0deg)',
+                    }}
+                  />
+                </button>
+                {expandedSection === section.key && (
+                  <div className="px-5 pb-4 pt-1">
+                    <div className="rounded-lg p-4 space-y-3" style={{ backgroundColor: 'var(--color-background)' }}>
+                      {section.content.map(([label, text], i) => (
+                        <div key={i} className="flex gap-3">
+                          <span className="flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white mt-0.5" style={{ backgroundColor: section.color }}>
+                            {i + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <span className="text-xs font-bold" style={{ color: 'var(--color-text)' }}>{label}: </span>
+                            <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{text}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="px-5 py-3 flex items-center justify-between" style={{ borderTop: '1px solid var(--color-border)', backgroundColor: 'var(--color-background)' }}>
+            <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+              Podes volver a ver esta guia desde el boton <InformationCircleIcon className="inline h-3.5 w-3.5" /> en el dashboard
+            </p>
+            <button
+              onClick={dismissGuide}
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors"
+              style={{ color: config.primary, backgroundColor: `${config.primary}15` }}
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Botón para mostrar guía si fue cerrada */}
+      {!showGuide && (
+        <button
+          onClick={() => { setShowGuide(true); localStorage.removeItem('buildsys_guide_dismissed'); }}
+          className="flex items-center gap-2 text-xs px-3 py-1.5 rounded-lg transition-all duration-200 hover:scale-105"
+          style={{ color: 'var(--color-text-secondary)', backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)' }}
+        >
+          <InformationCircleIcon className="h-4 w-4" />
+          Ver guia de uso
+        </button>
+      )}
 
       {/* Acciones Pendientes */}
       {data.acciones_pendientes.length > 0 && (
