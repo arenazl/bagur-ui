@@ -171,8 +171,8 @@ export default function Login() {
               <p className="text-xs text-gray-500 text-center mb-3">Acceso rapido</p>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { name: 'Marcelo', user: 'marcelo', color: 'from-blue-500 to-blue-600', initials: 'MC' },
-                  { name: 'Mauri', user: 'mauri', color: 'from-emerald-500 to-emerald-600', initials: 'MU' },
+                  { name: 'Marcelo', user: 'admin', color: 'from-blue-500 to-blue-600', initials: 'MC' },
+                  { name: 'Mauri', user: 'carlos', color: 'from-emerald-500 to-emerald-600', initials: 'MU' },
                   { name: 'Pato', user: 'admin', color: 'from-amber-500 to-amber-600', initials: 'PA' },
                 ].map((profile) => (
                   <button
@@ -180,7 +180,7 @@ export default function Login() {
                     type="button"
                     onClick={() => {
                       setUsername(profile.user);
-                      setPassword('123');
+                      setPassword('admin123');
                     }}
                     className="flex flex-col items-center gap-2 p-3 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all duration-200 hover:scale-105 active:scale-95"
                   >
