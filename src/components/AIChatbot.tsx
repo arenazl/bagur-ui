@@ -13,9 +13,14 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
+  guideLink?: boolean;
 }
 
-export default function AIChatbot() {
+interface AIChatbotProps {
+  onOpenGuide?: () => void;
+}
+
+export default function AIChatbot({ onOpenGuide }: AIChatbotProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -27,7 +32,32 @@ export default function AIChatbot() {
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [guideShown, setGuideShown] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Auto-open chat after 5 seconds with guide suggestion (only once)
+  useEffect(() => {
+    if (guideShown) return;
+    const seen = localStorage.getItem('buildsys_guide_wizard_seen');
+    if (seen === 'true') return;
+
+    const timer = setTimeout(() => {
+      setGuideShown(true);
+      setIsOpen(true);
+      setMessages(prev => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: 'assistant',
+          content: 'Te dejo una guia para que puedas aprovechar todas las caracteristicas de este sistema.',
+          timestamp: new Date(),
+          guideLink: true,
+        },
+      ]);
+    }, 5000);
+
+    return () => clearTimeout(timer);
+  }, [guideShown]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -175,6 +205,22 @@ export default function AIChatbot() {
                 }}
               >
                 <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+                {message.guideLink && onOpenGuide && (
+                  <button
+                    onClick={() => {
+                      setIsOpen(false);
+                      onOpenGuide();
+                    }}
+                    className="mt-2 flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all duration-200 active:scale-95"
+                    style={{
+                      backgroundColor: 'var(--color-primary)',
+                      color: 'var(--color-primary-foreground, white)',
+                    }}
+                  >
+                    <SparklesIcon className="h-3.5 w-3.5" />
+                    Abrir Guia de Usuario
+                  </button>
+                )}
               </div>
             </div>
           ))}

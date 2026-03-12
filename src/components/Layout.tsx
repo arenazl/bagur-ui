@@ -29,12 +29,14 @@ import {
   ArchiveBoxIcon,
   CalculatorIcon,
   HeartIcon,
+  QuestionMarkCircleIcon,
 } from '@heroicons/react/24/outline';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme, themes, ThemeType } from '../contexts/ThemeContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import AIChatbot from './AIChatbot';
 import NotificationPanel from './NotificationPanel';
+import UserGuideWizard from './UserGuideWizard';
 
 // CSS variable based styles for theming
 const themeStyles = {
@@ -76,6 +78,12 @@ export default function Layout({ children }: LayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showThemePicker, setShowThemePicker] = useState(false);
+  const [showUserGuide, setShowUserGuide] = useState(() => {
+    return localStorage.getItem('buildsys_guide_wizard_seen') !== 'true';
+  });
+  const [guideClicked, setGuideClicked] = useState(() => {
+    return localStorage.getItem('buildsys_guide_btn_clicked') === 'true';
+  });
   const { user, logout, hasRole } = useAuth();
   const { theme, setTheme } = useTheme();
   const { unreadCount } = useNotifications();
@@ -434,6 +442,24 @@ export default function Layout({ children }: LayoutProps) {
                 />
               </div>
 
+              {/* User Guide */}
+              <button
+                onClick={() => {
+                  setShowUserGuide(true);
+                  if (!guideClicked) {
+                    setGuideClicked(true);
+                    localStorage.setItem('buildsys_guide_btn_clicked', 'true');
+                  }
+                }}
+                className={`flex items-center justify-center h-8 w-8 rounded-lg transition-all duration-200 active:scale-95${!guideClicked ? ' animate-pulse' : ''}`}
+                style={{ color: 'var(--color-text-secondary)' }}
+                title="Guía de usuario"
+                onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--color-sidebar-hover)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+              >
+                <QuestionMarkCircleIcon className="h-5 w-5" />
+              </button>
+
               {/* Theme Switcher */}
               <div className="relative flex items-center">
                 <button
@@ -607,7 +633,16 @@ export default function Layout({ children }: LayoutProps) {
       </div>
 
       {/* AI Chatbot */}
-      <AIChatbot />
+      <AIChatbot onOpenGuide={() => setShowUserGuide(true)} />
+
+      {/* User Guide Wizard */}
+      <UserGuideWizard
+        isOpen={showUserGuide}
+        onClose={() => {
+          setShowUserGuide(false);
+          localStorage.setItem('buildsys_guide_wizard_seen', 'true');
+        }}
+      />
     </div>
   );
 }

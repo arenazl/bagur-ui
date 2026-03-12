@@ -714,25 +714,25 @@ export default function ProjectDetail() {
                   Información del Proyecto
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}>
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Código</p>
                     <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.code}</p>
                   </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}>
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Tipo</p>
                     <p className="font-semibold capitalize" style={{ color: 'var(--color-text)' }}>{project.project_type?.replace('_', ' ') || 'No definido'}</p>
                   </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}>
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Estado</p>
                     {getStatusBadge(project.status)}
                   </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}>
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Unidades Totales</p>
                     <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.total_units}</p>
                   </div>
                   <div
-                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
-                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    className="p-4 rounded-xl border cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}
                     onClick={() => openWizardTo('info_general', 'total_floors')}
                   >
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
@@ -741,7 +741,7 @@ export default function ProjectDetail() {
                     </p>
                     <p className="font-semibold" style={{ color: project.total_floors ? 'var(--color-text)' : config.warning }}>{project.total_floors || 'No definido'}</p>
                   </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}>
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Avance</p>
                     <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.progress_percentage || 0}%</p>
                   </div>
@@ -755,8 +755,8 @@ export default function ProjectDetail() {
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div
-                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
-                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    className="p-4 rounded-xl border cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}
                     onClick={() => openWizardTo('info_general', 'address')}
                   >
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
@@ -766,8 +766,8 @@ export default function ProjectDetail() {
                     <p className="font-semibold" style={{ color: project.address ? 'var(--color-text)' : config.warning }}>{project.address || 'No definida'}</p>
                   </div>
                   <div
-                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
-                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    className="p-4 rounded-xl border cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}
                     onClick={() => openWizardTo('info_general', 'city')}
                   >
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
@@ -776,13 +776,13 @@ export default function ProjectDetail() {
                     </p>
                     <p className="font-semibold" style={{ color: project.city ? 'var(--color-text)' : config.warning }}>{project.city || 'No definida'}</p>
                   </div>
-                  <div className="p-4 rounded-xl" style={{ backgroundColor: 'var(--color-sidebar-hover)' }}>
+                  <div className="p-4 rounded-xl border" style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}>
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>Provincia</p>
                     <p className="font-semibold" style={{ color: 'var(--color-text)' }}>{project.province || 'No definida'}</p>
                   </div>
                   <div
-                    className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
-                    style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                    className="p-4 rounded-xl border cursor-pointer transition-all duration-200 hover:shadow-md group"
+                    style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}
                     onClick={() => openWizardTo('info_general', 'neighborhood')}
                   >
                     <p className="text-xs font-medium mb-1" style={{ color: 'var(--color-text-secondary)' }}>
@@ -800,8 +800,8 @@ export default function ProjectDetail() {
                   Descripción
                 </h3>
                 <div
-                  className="p-4 rounded-xl cursor-pointer transition-all duration-200 hover:shadow-md group"
-                  style={{ backgroundColor: 'var(--color-sidebar-hover)' }}
+                  className="p-4 rounded-xl border cursor-pointer transition-all duration-200 hover:shadow-md group"
+                  style={{ backgroundColor: 'var(--color-sidebar-hover)', borderColor: 'var(--color-border)' }}
                   onClick={() => openWizardTo('info_general', 'description')}
                 >
                   {project.description ? (

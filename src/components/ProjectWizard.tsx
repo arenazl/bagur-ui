@@ -350,16 +350,19 @@ function AIAssistant({ step, data }: { step: number; data: WizardData }) {
 
 // ─── Step Indicator ─────────────────────────────────────────────────────────
 
-function StepIndicator({ steps, current }: { steps: typeof WIZARD_STEPS; current: number }) {
+function StepIndicator({ steps, current, onStepClick }: { steps: typeof WIZARD_STEPS; current: number; onStepClick: (i: number) => void }) {
   const { config } = useTheme();
 
   return (
     <div className="flex items-center justify-center py-5 select-none">
       {steps.map((s, i) => (
         <div key={i} className="flex items-center">
-          <div className="flex flex-col items-center gap-1.5">
+          <div
+            className="flex flex-col items-center gap-1.5 cursor-pointer group"
+            onClick={() => onStepClick(i)}
+          >
             <div
-              className="w-10 h-10 rounded-full flex items-center justify-center text-lg transition-all duration-400"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-lg transition-all duration-400 group-hover:scale-110"
               style={{
                 background: i < current
                   ? `linear-gradient(135deg, ${config.success}, ${config.success}dd)`
@@ -1124,10 +1127,9 @@ export default function ProjectWizard({ isOpen, onClose, onSubmit }: ProjectWiza
     contentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step]);
 
-  const canNext = () => {
-    if (step === 0) return !!data.name && !!data.type;
-    return true;
-  };
+  const canNext = () => true;
+
+  const canSubmit = () => !!data.name && !!data.type;
 
   // Build the payload matching the backend's expected format
   const handleSubmit = async () => {
@@ -1254,7 +1256,7 @@ export default function ProjectWizard({ isOpen, onClose, onSubmit }: ProjectWiza
 
         {/* Step Indicator */}
         <div className="flex-shrink-0" style={{ borderBottom: '1px solid var(--color-border)' }}>
-          <StepIndicator steps={WIZARD_STEPS} current={step} />
+          <StepIndicator steps={WIZARD_STEPS} current={step} onStepClick={setStep} />
         </div>
 
         {/* Content */}
@@ -1289,7 +1291,8 @@ export default function ProjectWizard({ isOpen, onClose, onSubmit }: ProjectWiza
             {WIZARD_STEPS.map((_, i) => (
               <div
                 key={i}
-                className="h-2 rounded-full transition-all duration-300"
+                className="h-2 rounded-full transition-all duration-300 cursor-pointer hover:opacity-80"
+                onClick={() => setStep(i)}
                 style={{
                   width: i === step ? 20 : 8,
                   background: i === step
@@ -1317,12 +1320,21 @@ export default function ProjectWizard({ isOpen, onClose, onSubmit }: ProjectWiza
           ) : (
             <button
               type="button"
-              onClick={handleSubmit}
+              onClick={() => {
+                if (!canSubmit()) {
+                  toast.error('Completá al menos el nombre y tipo del proyecto (Paso 1)');
+                  return;
+                }
+                handleSubmit();
+              }}
               disabled={saving}
               className="flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition-all duration-200 active:scale-95 disabled:opacity-60"
               style={{
-                background: `linear-gradient(135deg, ${config.success}, ${config.success}dd)`,
-                boxShadow: `0 4px 16px ${config.success}40`,
+                background: canSubmit()
+                  ? `linear-gradient(135deg, ${config.success}, ${config.success}dd)`
+                  : 'var(--color-background)',
+                color: canSubmit() ? 'white' : 'var(--color-text-secondary)',
+                boxShadow: canSubmit() ? `0 4px 16px ${config.success}40` : 'none',
               }}
             >
               {saving ? 'Creando...' : <><CheckIcon className="h-4 w-4" /> Crear Proyecto</>}

@@ -171,12 +171,12 @@ export default function Login() {
               <p className="text-xs text-gray-500 text-center mb-3">Acceso rapido</p>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { name: 'Marcelo', user: 'admin', color: 'from-blue-500 to-blue-600', initials: 'MC' },
-                  { name: 'Mauri', user: 'carlos', color: 'from-emerald-500 to-emerald-600', initials: 'MU' },
-                  { name: 'Pato', user: 'admin', color: 'from-amber-500 to-amber-600', initials: 'PA' },
+                  { name: 'Marcelo', user: 'admin@bagur.com', color: 'from-blue-500 to-blue-600', initials: 'MC' },
+                  { name: 'Mauri', user: 'carlos@bagur.com', color: 'from-emerald-500 to-emerald-600', initials: 'MU' },
+                  { name: 'Pato', user: 'admin@bagur.com', color: 'from-amber-500 to-amber-600', initials: 'PA' },
                 ].map((profile) => (
                   <button
-                    key={profile.user}
+                    key={profile.name}
                     type="button"
                     onClick={() => {
                       setUsername(profile.user);
@@ -188,6 +188,7 @@ export default function Login() {
                       {profile.initials}
                     </div>
                     <span className="text-xs text-gray-300 font-medium">{profile.name}</span>
+                    <span className="text-[10px] text-gray-500 truncate w-full text-center">{profile.user}</span>
                   </button>
                 ))}
               </div>

@@ -248,10 +248,9 @@ function getStageCompletion(stageDef: StageDef, stageData: Record<string, any>):
   return { filled, total, pct: total > 0 ? Math.round((filled / total) * 100) : 0 };
 }
 
-function isStageRelevant(stageId: string, projectStatus: string): boolean {
-  const currentIdx = STAGE_ORDER.indexOf(projectStatus);
-  const stageIdx = STAGE_ORDER.indexOf(stageId);
-  return stageIdx <= currentIdx;
+function isStageRelevant(_stageId: string, _projectStatus: string): boolean {
+  // All stages are always available - users can fill data in any order
+  return true;
 }
 
 function getOverviewAIMessages(project: Project, stages: StageDef[], stagesData: Record<string, Record<string, any>>): { type: 'tip' | 'warning' | 'info'; text: string }[] {
@@ -291,7 +290,7 @@ export default function ProjectDataWizard({ isOpen, onClose, project, onSaved, i
   const [highlightRing, setHighlightRing] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Get relevant stages (up to current project status) + info_general always first
+  // All stages are available for editing regardless of project status
   const relevantStages = STAGE_DEFS.filter(s => isStageRelevant(s.id, project.status));
   const allStages = [INFO_STAGE, ...relevantStages];
 
